@@ -36,6 +36,7 @@ import { GlassButton } from '../../src/components/native/GlassButton';
 import { Glass } from '../../src/components/ui/Glass';
 import { TimeDial } from '../../src/components/TimeDial';
 import {
+  VotePreview,
   RoulettePreview,
   FingerPreview,
   SwipePreview,
@@ -82,6 +83,7 @@ const MODE_OPTIONS: { mode: GameMode; icon: keyof typeof Ionicons.glyphMap }[] =
   { mode: 'swipe', icon: 'albums' },
   { mode: 'roulette', icon: 'dice' },
   { mode: 'finger', icon: 'finger-print' },
+  { mode: 'quick', icon: 'stats-chart' },
 ];
 
 export default function CreateSessionScreen() {
@@ -217,9 +219,9 @@ export default function CreateSessionScreen() {
   const questionCount = steps.length;
 
   const modeTitle = (mode: GameMode) =>
-    mode === 'roulette' ? t('create.modeRoulette') : mode === 'finger' ? t('create.modeFinger') : t('create.modeSwipe');
+    mode === 'quick' ? t('quick.title') : mode === 'roulette' ? t('create.modeRoulette') : mode === 'finger' ? t('create.modeFinger') : t('create.modeSwipe');
   const modeHint = (mode: GameMode) =>
-    mode === 'roulette'
+    mode === 'quick' ? t('quick.hint') : mode === 'roulette'
       ? t('create.modeRouletteHint')
       : mode === 'finger'
         ? t('create.modeFingerHint')
@@ -279,7 +281,7 @@ export default function CreateSessionScreen() {
                     <DemoTile
                       key={mode}
                       preview={
-                        mode === 'roulette' ? <RoulettePreview /> : mode === 'finger' ? <FingerPreview /> : <SwipePreview />
+                        mode === 'quick' ? <VotePreview /> : mode === 'roulette' ? <RoulettePreview /> : mode === 'finger' ? <FingerPreview /> : <SwipePreview />
                       }
                       title={modeTitle(mode)}
                       hint={modeHint(mode)}
@@ -508,8 +510,8 @@ const styles = StyleSheet.create({
   // Three modes: two per row, the third spans the next row
   modeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   modeCell: { flexBasis: '46%', flexGrow: 1 },
-  modeTile: { height: 250, padding: spacing.md, gap: spacing.sm },
-  modeText: { flex: 1, gap: 4 },
+  modeTile: { minHeight: 250, padding: spacing.md, gap: spacing.sm },
+  modeText: { flexGrow: 1, gap: 4 },
   modeCheck: { alignSelf: 'flex-start' },
   modeTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   styleText: { alignItems: 'center', gap: 4, minHeight: 72 },

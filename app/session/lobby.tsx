@@ -78,7 +78,7 @@ export default function LobbyScreen() {
 
 
   const modeLabel =
-    session.gameMode === 'roulette'
+    session.gameMode === 'quick' ? t('quick.title') : session.gameMode === 'roulette'
       ? t('lobby.modeRoulette')
       : session.gameMode === 'finger'
         ? t('create.modeFinger')
@@ -202,7 +202,7 @@ export default function LobbyScreen() {
             </Text>
           </Pressable>
           <View style={styles.metaRow}>
-            <MetaChip icon={session.gameMode === 'roulette' ? 'dice' : session.gameMode === 'finger' ? 'finger-print' : 'albums'} label={modeLabel} />
+            <MetaChip icon={session.gameMode === 'quick' ? 'stats-chart' : session.gameMode === 'roulette' ? 'dice' : session.gameMode === 'finger' ? 'finger-print' : 'albums'} label={modeLabel} />
             <MetaChip icon="restaurant" label={`${session.restaurants.length} ${t('lobby.spots')}`} />
             <MetaChip icon={session.timerDuration > 0 ? 'time' : 'infinite'} label={formatTimer(session.timerDuration)} />
           </View>

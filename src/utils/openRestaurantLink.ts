@@ -1,20 +1,32 @@
 import { Alert, Linking } from 'react-native';
 import type { RestaurantSource } from '../types';
 import { t } from '../i18n/t';
+import { referralTarget, type Placement } from '../services/referrals';
 import { restaurantUrl } from './restaurantUrl';
 
-// Let the OS choose the associated app or browser. A successful handoff
-// says nothing about what the user does on the provider's checkout page.
-export async function openRestaurantLink(url?: string, source?: RestaurantSource): Promise<boolean> {
-  const target = restaurantUrl(url, source);
-  if (target) {
+let opening = false;
+
+// A successful handoff is never proof of a sale.
+export async function openRestaurantLink(url?: string, source?: RestaurantSource,
+  placement: Placement = 'result'): Promise<boolean> {
+  if (opening) return false;
+  opening = true;
+  try {
+    const menu = restaurantUrl(url, source);
+    if (!menu) throw new Error('Invalid menu');
+    const target = await referralTarget(menu, source, placement);
+    if (!target) return false;
     try {
       await Linking.openURL(target);
-      return true;
-    } catch {
-      // Keep the current screen available for another attempt.
+    } catch (error) {
+      if (target === menu) throw error;
+      await Linking.openURL(menu);
     }
+    return true;
+  } catch {
+    Alert.alert(t('match.linkError'));
+    return false;
+  } finally {
+    opening = false;
   }
-  Alert.alert(t('match.linkError'));
-  return false;
 }

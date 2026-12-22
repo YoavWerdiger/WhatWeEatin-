@@ -51,6 +51,7 @@ test('only provider-specific HTTPS menu links pass, preserving the complete quer
 test('failed handoff keeps the result available and shows feedback', async () => {
   const alerts = [], opened = [];
   const { openRestaurantLink } = load('utils/openRestaurantLink', {
+    '../services/referrals': { referralTarget: async url => url },
     'react-native': { Alert: { alert: text => alerts.push(text) }, Linking: { openURL: async url => {
       opened.push(url);
       if (url === tenbis) throw Error('No browser');
@@ -244,4 +245,76 @@ test('publishing preserves the Firestore timestamp and will not overwrite an exi
   assert.equal(saved.restaurants.length,1);
   await assert.rejects(createFirebaseSession({...session,id:'two'},'other'), /in use/);
   assert.equal(saved.id,'one');
+});
+
+test('quick vote waits for all, ignores former members and resolves ties deterministically', () => {
+  const {quickWinner} = load('utils/quickVote');
+  const a = {...deck[0],rating:3}, b = {...deck[1],rating:4};
+  const users = [{id:'one'}, {id:'two'}];
+  const votes = {one:a.id,two:b.id,gone:a.id};
+  assert.equal(quickWinner([a,b],users,{one:a.id}),null);
+  assert.equal(quickWinner([a,b],users,votes),b);
+  assert.equal(quickWinner([a,b],users,{...votes,two:a.id}),a);
+  assert.equal(quickWinner([a,{...b,rating:3}],users,votes),a);
+});
+
+test('quick match is committed on last vote or departure, late changes cannot replace it',async () => {
+  for (const leave of [true,false]) {
+    const room = {gameMode:'quick',status:'swiping', users:[{id:'a'},{id:'b'}],hostId:'a',restaurants:deck};
+    const tx = {get:async()=>({exists:()=>true,data:()=>room}), update:(_,fields)=>Object.assign(room,fields)};
+    const service = load('services/session', {
+      './firebase': {db:{}, isFirebaseConfigured:()=>true},
+      'firebase/firestore': {...require('firebase/firestore'), doc:()=>({}), runTransaction:(_,fn)=>fn(tx)},
+    });
+    const vote = (user,index)=>service.setFingerPick('ABC234',user,deck[index].id);
+    await assert.rejects(vote('stranger',0));
+    await vote('a',0);
+    assert.equal(room.status,'swiping');
+    if (leave) await service.removeUserFromSessionDoc('ABC234','b');
+    else await vote('b',0);
+    assert.equal(room.status,'matched');
+    await vote('a',1);
+    assert.equal(room.matchedRestaurant.id,deck[0].id);
+    assert.equal(room.fingerPicks.a,deck[0].id);
+  }
+});
+
+test('roulette locks a pending spin and prefers remaining options on replay', async () => {
+  const state = sessionStore();
+  state().createSession('me','Sam',{gameMode:'roulette',timerDuration:0,requireLobbyReady:false});
+  await state().loadRestaurants();
+  state().startSwiping();
+  const pool = deck.slice(0,2);
+  const pick = state().spinRoulette(pool);
+  assert.equal(state().spinRoulette(pool),null);
+  state().confirmRouletteMatch();
+  state().approveKeepBrowsing('me');
+  assert.notEqual(state().spinRoulette(pool).id,pick.id);
+});
+
+test('referrals require consent and iOS permission, fail back to the menu and respect cancel',async t => {
+  const key = 'EXPO_PUBLIC_WOLT_REFERRAL_HOST', old = process.env[key];
+  t.after(()=>{if(old===undefined) delete process.env[key]; else process.env[key]=old;});
+  process.env[key]='track.example';
+  let option=0, granted=false, calls=0, link='https://other.example/';
+  const {referralTarget} = load('services/referrals',{
+    './firebase':{app:{},auth:{currentUser:{}}},
+    '../i18n/t':{t:k=>k},
+    'react-native':{Platform:{OS:'ios'},Alert:{alert:(_,msg,buttons)=>buttons[option].onPress()}},
+    'expo-tracking-transparency':{getTrackingPermissionsAsync:async()=>({status:'undetermined'}),
+      requestTrackingPermissionsAsync:async()=>({granted})},
+    'firebase/functions':{getFunctions:()=>({}),httpsCallable:()=>async()=>{calls++;return {data:{link}};}},
+  });
+  const open = ()=>referralTarget(wolt,'wolt','result');
+  assert.equal(await open(),null);
+  option=1;
+  assert.equal(await open(),wolt);
+  option=2;
+  assert.equal(await open(),wolt);
+  assert.equal(calls,0);
+  granted=true;
+  assert.equal(await open(),wolt);
+  link='https://track.example/approved';
+  assert.equal(await open(),link);
+  assert.equal(calls,2);
 });

@@ -4,6 +4,17 @@ export const en = {
   'common.leave': 'Leave session',
   'common.loading': 'Loading...',
 
+  'referral.title': "Open restaurant",
+  'referral.body': "A partner link shares a referral code with the delivery service and its network. We may earn a commission on qualifying orders. You can open the menu directly instead.",
+  'referral.cancel': "Cancel",
+  'referral.direct': "Open directly",
+  'referral.allow': "Use partner link",
+  'quick.title': "Quick vote",
+  'quick.hint': "One pick each. Most votes wins.",
+  'quick.rules': "Pick one restaurant. Most votes wins. Ties go to the higher rating, then the first in the shuffled list.",
+  'quick.counting': "Counting votes…",
+  'quick.voted': "Voted",
+
   'home.title': "What We\nEatin'?",
   'home.subtitle': "Decide what to eat with your friends.\nNo more endless debates.",
   'home.createSession': 'Create Session',

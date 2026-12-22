@@ -272,3 +272,17 @@ function MiniPlay({ t, showAt }: { t: SharedValue<number>; showAt: number }) {
   );
 }
 
+
+/** A three-way vote with the leading choice highlighted. */
+export function VotePreview() {
+  return (
+    <View style={[styles.stage, { flexDirection: 'row', gap: 8, alignItems: 'flex-end', paddingBottom: 12 }]}>
+      {[38, 70, 24].map((height, i) => (
+        <View key={height} style={{ alignItems: 'center', gap: 4 }}>
+          {i === 1 && <Ionicons name="checkmark-circle" size={22} color={colors.primaryDark} />}
+          <View style={{ width: 24, height, borderRadius: 8, backgroundColor: i === 1 ? colors.primaryDark : colors.primaryLight }} />
+        </View>
+      ))}
+    </View>
+  );
+}

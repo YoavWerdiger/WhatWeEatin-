@@ -63,6 +63,7 @@ export default function FingerScreen() {
   const hostName = session?.users.find((u) => u.id === session.hostId)?.name ?? '';
 
   const restaurants = session?.restaurants ?? [];
+  const quick = session?.gameMode === 'quick';
   const picksMap = session?.fingerPicks ?? {};
   const myPickId = picksMap[participantId];
   const users = session?.users ?? [];
@@ -74,7 +75,7 @@ export default function FingerScreen() {
         .map((u) => restaurants.find((r) => r.id === picksMap[u.id]))
         .filter((r): r is Restaurant => !!r),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [users, restaurants, JSON.stringify(picksMap)],
+    [users, restaurants, picksMap],
   );
 
   // Picker helpers: the most common cuisines as quick filters, plus search by name / cuisine
@@ -141,7 +142,7 @@ export default function FingerScreen() {
 
   if (!session) return null;
 
-  const showChooser = allPicked && isHost && !displayedMatch;
+  const showChooser = !quick && allPicked && isHost && !displayedMatch;
   const showPicker = !myPickId || changing;
 
   return (
@@ -168,8 +169,8 @@ export default function FingerScreen() {
 
           {showPicker ? (
             <>
-              <Text style={styles.title}>{t('finger.pickTitle')}</Text>
-              <Text style={styles.subtitle}>{t('finger.pickSub')}</Text>
+              <Text style={styles.title}>{t(quick ? 'quick.title' : 'finger.pickTitle')}</Text>
+              <Text style={styles.subtitle}>{t(quick ? 'quick.rules' : 'finger.pickSub')}</Text>
               <Glass radius={borderRadius.full} tint={RESTING_TINT} style={styles.search}>
                 <Ionicons name="search" size={18} color={colors.textMuted} />
                 <TextInput
@@ -215,7 +216,7 @@ export default function FingerScreen() {
                 renderItem={({ item }) => {
                   const selected = item.id === myPickId;
                   return (
-                    <Pressable onPress={() => handlePick(item)}>
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={() => handlePick(item)}>
                       <Glass
                         radius={borderRadius.lg}
                         interactive
@@ -246,16 +247,17 @@ export default function FingerScreen() {
             <View style={styles.waiting}>
               {/* Progress and what happens next — so the wait is understandable */}
               <Text style={styles.waitTitle}>
-                {allPicked ? t('finger.putFingersGuest', { name: hostName }) : t('finger.waitingTitle')}
+                {allPicked ? quick ? t('quick.counting') : t('finger.putFingersGuest', { name: hostName }) : t('finger.waitingTitle')}
               </Text>
               <Text style={styles.waitProgress}>
                 {t('finger.progress', { done: users.filter((u) => !!picksMap[u.id]).length, total: users.length })}
               </Text>
-              {!allPicked ? <Text style={styles.waitNext}>{t('finger.nextStep', { name: hostName })}</Text> : null}
+              {!allPicked ? <Text style={styles.waitNext}>{quick ? t('quick.rules') : t('finger.nextStep', { name: hostName })}</Text> : null}
 
               <ScrollView contentContainerStyle={styles.players} showsVerticalScrollIndicator={false}>
                 {users.map((u) => {
-                  const pick = restaurants.find((r) => r.id === picksMap[u.id]);
+                  const hidePick = quick && u.id !== participantId && !!picksMap[u.id];
+                  const pick = hidePick ? undefined : restaurants.find((r) => r.id === picksMap[u.id]);
                   const isMe = u.id === participantId;
                   return (
                     <Glass key={u.id} radius={borderRadius.lg} tint={RESTING_TINT} style={[styles.playerCard, !pick && styles.playerCardPending]}>
@@ -263,7 +265,7 @@ export default function FingerScreen() {
                         <Image source={{ uri: pick.image }} style={styles.playerPhoto} contentFit="cover" cachePolicy="memory-disk" />
                       ) : (
                         <View style={[styles.playerPhoto, styles.playerPhotoPending]}>
-                          <Ionicons name="hourglass-outline" size={22} color={colors.textMuted} />
+                          <Ionicons name={hidePick ? "checkmark-circle" : "hourglass-outline"} size={22} color={colors.textMuted} />
                         </View>
                       )}
                       <View style={styles.playerText}>
@@ -275,10 +277,10 @@ export default function FingerScreen() {
                           </Text>
                         </View>
                         <Text style={pick ? styles.playerPick : styles.playerChoosing} numberOfLines={1}>
-                          {pick ? pick.name : t('finger.choosing')}
+                          {hidePick ? t('quick.voted') : pick ? pick.name : t('finger.choosing')}
                         </Text>
                       </View>
-                      {pick ? <Ionicons name="checkmark-circle" size={24} color={colors.accentDark} /> : null}
+                      {pick || hidePick ? <Ionicons name="checkmark-circle" size={24} color={colors.accentDark} /> : null}
                     </Glass>
                   );
                 })}

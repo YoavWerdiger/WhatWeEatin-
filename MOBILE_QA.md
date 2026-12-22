@@ -12,7 +12,7 @@
 | Surface | Current behavior | Evidence still needed |
 | --- | --- | --- |
 | Wolt and 10bis | The app builds direct HTTPS menu links. The OS chooses app or browser. The validator preserves the original query string. | Verify the exact restaurant on physical iOS and Android devices, both with and without each provider app installed. |
-| Affiliate attribution | No partner identifier, approved tracking template, conversion callback or payout reconciliation was found in this branch. | Obtain each provider's approved integration, attribution window and test environment. A personal referral code is unsuitable as a commercial integration. See [Wolt Israel referral terms](https://explore.wolt.com/en/isr/legal/referral-program-terms). |
+| Affiliate attribution | Disabled pending provider approval. | See [partner launch and reconciliation](AFFILIATES.md). |
 | History | A successful OS handoff from a match records a local timestamp. The profile counts matches with a successful handoff. | A purchase requires independent provider confirmation. Old tap flags cannot establish that a link opened. |
 | AdMob | Development placeholder only. No native ad SDK is installed. | Check native test ads and consent handling before enabling production units. |
 

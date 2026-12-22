@@ -40,3 +40,10 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Server credentials and local Firebase configuration
+functions/.env.*
+!functions/.env.example
+functions/.secret*
+functions/*service-account*.json
+.firebase/

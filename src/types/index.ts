@@ -58,7 +58,7 @@ export interface SessionUser {
 export type MatchStrategy = 'consensus' | 'majority' | 'weighted';
 
 /** How the group picks a restaurant. Default `swipe` for older sessions. */
-export type GameMode = 'swipe' | 'roulette' | 'finger';
+export type GameMode = 'swipe' | 'roulette' | 'finger' | 'quick';
 
 /** Host-triggered roulette spin — synced so guests animate to the same winner. */
 export interface RouletteSpinResult {

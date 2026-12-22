@@ -12,6 +12,7 @@ import {
   Timestamp,
   runTransaction,
 } from 'firebase/firestore';
+import { quickWinner } from '../utils/quickVote';
 import { db, isFirebaseConfigured } from './firebase';
 import {
   Session,
@@ -368,13 +369,16 @@ export async function removeUserFromSessionDoc(
         tx.delete(ref);
         return;
       }
+      const outcome = data.gameMode === 'quick' && data.status === 'swiping' && users.some(u => u.id === data.hostId)
+        ? quickWinner(data.restaurants, users, data.fingerPicks ?? {}) : null;
       tx.update(ref, {
+        ...(outcome ? { status: 'matched', matchedRestaurant: outcome } : {}),
         users,
         userIds: arrayRemove(userId),
         ['votes.' + userId]: deleteField(),
         ['fingerPicks.' + userId]: deleteField(),
         lobbyReadyIds: arrayRemove(userId),
-        keepBrowsingApprovedBy: arrayRemove(userId),
+        keepBrowsingApprovedBy: outcome ? [] : arrayRemove(userId),
       });
     });
   } catch (err) {
@@ -416,12 +420,22 @@ export function subscribeToSession(
   );
 }
 
-/** Finger mode: write one player's pick without overwriting the others' (field path). */
+// The final ballot and the outcome commit together, even when two players tap at once.
 export async function setFingerPick(code: string, userId: string, restaurantId: string): Promise<void> {
   if (!isFirebaseConfigured()) return;
-  try {
-    await updateDoc(getRef(code), { [`fingerPicks.${userId}`]: restaurantId });
-  } catch (err) {
-    console.warn('[Firebase] setFingerPick failed:', String(err));
-  }
+  const ref = getRef(code);
+  await runTransaction(db!, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('Room unavailable');
+    const data = snap.data() as SessionDoc;
+    if (data.status !== 'swiping' || data.rouletteResult) return;
+    if (!data.users.some(u => u.id === userId) || !data.restaurants.some(r => r.id === restaurantId))
+      throw new Error('Invalid selection');
+    const fingerPicks = { ...data.fingerPicks, [userId]: restaurantId };
+    const outcome = data.gameMode === 'quick' ? quickWinner(data.restaurants, data.users, fingerPicks) : null;
+    tx.update(ref, {
+      fingerPicks,
+      ...(outcome ? { status: 'matched', matchedRestaurant: outcome, keepBrowsingApprovedBy: [] } : {}),
+    });
+  });
 }

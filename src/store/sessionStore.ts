@@ -151,6 +151,7 @@ function timerPatchForSession(
 function matchResultFromSession(next: Session): MatchResult {
   const restaurant = next.matchedRestaurant!;
   const agreedUsers = next.users.filter((u) => {
+    if (next.gameMode === 'quick' || next.gameMode === 'finger') return next.fingerPicks?.[u.id] === restaurant.id;
     const userVotes = next.votes[u.id] || [];
     return userVotes.some(
       (v) =>
@@ -599,8 +600,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   spinRoulette: (pool) => {
     const { session } = get();
-    if (!session || session.restaurants.length === 0) return null;
-    const candidates = pool && pool.length > 0 ? pool : session.restaurants;
+    if (!session || session.status !== 'swiping' || session.rouletteResult || !session.restaurants.length) return null;
+    const available = pool?.length ? pool : session.restaurants;
+    const snoozed = session.snoozedMatchRestaurantIds ?? [];
+    const fresh = available.filter(r => !snoozed.includes(r.id));
+    const candidates = fresh.length ? fresh : available;
 
     const uid = getFirebaseUid();
     if (uid && session.hostId !== uid) {
@@ -623,16 +627,23 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   pickFingerRestaurant: (userId, restaurantId) => {
     const { session } = get();
-    if (!session) return;
-    set({ session: { ...session, fingerPicks: { ...(session.fingerPicks ?? {}), [userId]: restaurantId } } });
-    void setFingerPick(session.code, userId, restaurantId);
+    if (!session || session.status !== 'swiping' || session.rouletteResult) return;
+    const picks = { ...session.fingerPicks, [userId]: restaurantId };
+    set({ session: { ...session, fingerPicks: picks } });
+    void setFingerPick(session.code, userId, restaurantId).catch(() => {
+      const current = get().session;
+      if (current?.id !== session.id || current.status !== 'swiping') return;
+      if (current.fingerPicks === picks) set({ session: { ...current, fingerPicks: session.fingerPicks } });
+      set({ participantNotice: t('auth.errorNetwork') });
+    });
   },
 
   chooseFingerWinner: (restaurantId) => {
     const { session } = get();
-    if (!session) return;
+    if (!session || session.gameMode !== 'finger' || session.status !== 'swiping' || session.rouletteResult) return;
     const uid = getFirebaseUid();
     if (uid && session.hostId !== uid) return;
+    if (!session.users.some(u => session.fingerPicks?.[u.id] === restaurantId)) return;
     const rouletteResult: RouletteSpinResult = { restaurantId, spunAt: Date.now() };
     set({ session: { ...session, rouletteResult } });
     get()._syncToFirebase({ rouletteResult });
@@ -650,7 +661,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
     const result: MatchResult = {
       restaurant,
-      agreedUsers: session.users,
+      agreedUsers: session.gameMode === 'finger'
+        ? session.users.filter(u => session.fingerPicks?.[u.id] === restaurant.id) : [],
       score: 1,
       strategy: session.matchStrategy,
     };

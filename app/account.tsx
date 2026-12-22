@@ -168,7 +168,7 @@ export default function AccountScreen() {
                   key={m.key}
                   disabled={!m.restaurant.externalUrl}
                   accessibilityRole={m.restaurant.externalUrl ? "link" : "text"}
-                  onPress={() => m.restaurant.externalUrl && openRestaurantLink(m.restaurant.externalUrl, m.restaurant.source)}
+                  onPress={() => m.restaurant.externalUrl && openRestaurantLink(m.restaurant.externalUrl, m.restaurant.source, 'history')}
                   style={styles.matchCard}
                 >
                   <View>

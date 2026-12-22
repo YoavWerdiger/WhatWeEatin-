@@ -6,6 +6,17 @@ export const fr: Messages = {
   'common.leave': 'Quitter la session',
   'common.loading': 'Chargement...',
 
+  'referral.title': "Ouvrir le restaurant",
+  'referral.body': "Le lien partenaire transmet un code au service de livraison et à son réseau. Nous pouvons recevoir une commission sur les commandes éligibles. Vous pouvez aussi ouvrir le menu directement.",
+  'referral.cancel': "Annuler",
+  'referral.direct': "Accès direct",
+  'referral.allow': "Lien partenaire",
+  'quick.title': "Vote express",
+  'quick.hint': "Un choix chacun. Le plus de voix gagne.",
+  'quick.rules': "Un restaurant par personne. Le plus de voix gagne. À égalité, la meilleure note puis l’ordre aléatoire départagent les restaurants.",
+  'quick.counting': "Décompte en cours…",
+  'quick.voted': "A voté",
+
   'home.title': 'On mange\nquoi ?',
   'home.subtitle':
     'Décidez quoi manger entre amis.\nFini les débats interminables.',

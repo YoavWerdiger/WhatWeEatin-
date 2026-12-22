@@ -120,7 +120,7 @@ export default function EnjoyScreen() {
         <View style={styles.bottom}>
           <GlassButton title={t('enjoy.home')} onPress={home} />
           {r.externalUrl ? (
-            <Pressable accessibilityRole="link" onPress={() => openRestaurantLink(r.externalUrl!, r.source)} hitSlop={8} style={styles.reopen}>
+            <Pressable accessibilityRole="link" onPress={() => openRestaurantLink(r.externalUrl!, r.source, 'reopen')} hitSlop={8} style={styles.reopen}>
               <Ionicons name="open-outline" size={16} color={colors.primaryDark} />
               <Text style={styles.reopenText}>{t('enjoy.reopen')}</Text>
             </Pressable>

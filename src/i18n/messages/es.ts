@@ -6,6 +6,17 @@ export const es: Messages = {
   'common.leave': 'Salir de la sesión',
   'common.loading': 'Cargando...',
 
+  'referral.title': "Abrir restaurante",
+  'referral.body': "El enlace de afiliado envía un código al servicio de entrega y a su red. Podemos recibir una comisión por pedidos válidos. También puedes abrir el menú directamente.",
+  'referral.cancel': "Cancelar",
+  'referral.direct': "Abrir directamente",
+  'referral.allow': "Enlace de afiliado",
+  'quick.title': "Voto rápido",
+  'quick.hint': "Un voto por persona. Gana el más votado.",
+  'quick.rules': "Elige un restaurante. Gana el más votado. En caso de empate decide la valoración y luego el orden aleatorio.",
+  'quick.counting': "Contando votos…",
+  'quick.voted': "Ha votado",
+
   'home.title': '¿Qué\ncomemos?',
   'home.subtitle':
     'Decidan qué comer con sus amigos.\nSin discusiones interminables.',

@@ -83,7 +83,7 @@ export default function RouletteScreen() {
   const reelItems = useMemo(() => buildReel(restaurants), [restaurants]);
   // Map roulette: restaurants with a real venue position (Wolt / Google); too few → the reel
   const mapRestaurants = useMemo(() => restaurants.filter(hasCoords), [restaurants]);
-  const useMap = mapRestaurants.length >= MIN_MAP_PINS;
+  const useMap = mapRestaurants.length >= MIN_MAP_PINS && mapRestaurants.length === restaurants.length;
   const [mapSpin, setMapSpin] = useState<{ winnerId: string; token: number } | null>(null);
   const mapDoneRef = useRef<(() => void) | null>(null);
 
@@ -99,7 +99,7 @@ export default function RouletteScreen() {
       return;
     }
     if (session.gameMode !== 'roulette' && session.status === 'swiping') {
-      router.replace(session.gameMode === 'finger' ? '/session/finger' : '/session/swipe');
+      router.replace(session.gameMode === 'finger' || session.gameMode === 'quick' ? '/session/finger' : '/session/swipe');
     }
   }, [session, router]);
 

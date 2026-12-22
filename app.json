@@ -41,6 +41,9 @@
         "ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
+      ],
+      "blockedPermissions": [
+        "com.google.android.gms.permission.AD_ID"
       ]
     },
     "web": {
@@ -68,7 +71,13 @@
           "imageWidth": 200
         }
       ],
-      "expo-image"
+      "expo-image",
+      [
+        "expo-tracking-transparency",
+        {
+          "userTrackingPermission": "Allow order referrals to be linked to this app so we can earn a commission from delivery partners."
+        }
+      ]
     ],
     "extra": {
       "eas": {

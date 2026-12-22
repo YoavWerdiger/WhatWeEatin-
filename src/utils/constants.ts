@@ -7,6 +7,7 @@ export const APP_NAME = "What We Eatin'";
  * Missing, unknown, or retired modes (e.g. `blind_budget`) → swipe.
  */
 export function resolveGameMode(mode: GameMode | string | undefined): GameMode {
+  if (mode === 'quick') return 'quick';
   if (mode === 'roulette') return 'roulette';
   if (mode === 'finger') return 'finger';
   return 'swipe';
@@ -18,7 +19,7 @@ export function getPlayRouteForGameMode(
 ): '/session/swipe' | '/session/roulette' | '/session/finger' {
   const m = resolveGameMode(mode);
   if (m === 'roulette') return '/session/roulette';
-  if (m === 'finger') return '/session/finger';
+  if (m === 'finger' || m === 'quick') return '/session/finger';
   return '/session/swipe';
 }
 

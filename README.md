@@ -167,3 +167,9 @@ npm run build:ios
 ```
 
 Also enable **Google** in Firebase Console → Authentication → Sign-in method, and add the Web client ID there if prompted.
+
+### Group games and referrals
+
+Quick Vote gives each player one editable pick until the last ballot arrives. Most votes wins, then higher rating, then earlier position in the shared deck. Other picks are hidden in the interface while voting. Room data is shared, so this is not a secret ballot. Everyone should use the updated client. Roulette skips dismissed results while fresh choices remain.
+
+See [partner onboarding, tests and reporting](AFFILIATES.md). Referral hosts are empty by default.
