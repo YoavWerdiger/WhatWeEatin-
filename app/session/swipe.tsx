@@ -1,5 +1,7 @@
 import React, { useEffect, useCallback, useRef, useMemo, useState } from 'react';
-import { Animated,
+import {
+  AppState,
+  Animated,
   View,
   Text,
   StyleSheet,
@@ -17,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { CardStack, CardStackRef } from '../../src/components/CardStack';
+import { useShallow } from 'zustand/react/shallow';
 import { Timer } from '../../src/components/Timer';
 import { UserList } from '../../src/components/UserList';
 import { MatchAnimation } from '../../src/components/MatchAnimation';
@@ -32,7 +35,6 @@ import { colors } from '../../src/theme/colors';
 import { typography, fontFamilies } from '../../src/theme/typography';
 import { spacing, borderRadius, shadows } from '../../src/theme/spacing';
 import { getMutualPositiveRestaurants } from '../../src/utils/matching';
-import { openRestaurantLink } from '../../src/utils/openRestaurantLink';
 import { useParticipantNoticeAlert } from '../../src/hooks/useParticipantNoticeAlert';
 import { useTranslation } from '../../src/i18n/t';
 
@@ -47,6 +49,11 @@ function shuffleRestaurants(items: Restaurant[]): Restaurant[] {
   return a;
 }
 
+function CountdownBadge({ total }: { total: number }) {
+  const seconds = useSessionStore((state) => state.timeRemaining);
+  return <Timer timeRemaining={seconds} totalTime={total} compact />;
+}
+
 export default function SwipeScreen() {
   const { t } = useTranslation();
   const router = useRouter();
@@ -59,17 +66,28 @@ export default function SwipeScreen() {
     currentCardIndex,
     matchResult,
     isTimerRunning,
-    timeRemaining,
     castVote,
     nextCard,
-    checkForMatch,
     confirmMutualMatch,
     approveKeepBrowsing,
     finalizeKeepBrowsingIfComplete,
     triggerAIDecision,
     tickTimer,
     leaveSession,
-  } = useSessionStore();
+  } = useSessionStore(useShallow((s) => ({
+    session: s.session,
+    currentCardIndex: s.currentCardIndex,
+    matchResult: s.matchResult,
+    isTimerRunning: s.isTimerRunning,
+    castVote: s.castVote,
+    nextCard: s.nextCard,
+    confirmMutualMatch: s.confirmMutualMatch,
+    approveKeepBrowsing: s.approveKeepBrowsing,
+    finalizeKeepBrowsingIfComplete: s.finalizeKeepBrowsingIfComplete,
+    triggerAIDecision: s.triggerAIDecision,
+    tickTimer: s.tickTimer,
+    leaveSession: s.leaveSession,
+  })));
 
   const rawParticipantId = getFirebaseUid() ?? firebaseUid ?? user.id;
   const participantId =
@@ -95,7 +113,6 @@ export default function SwipeScreen() {
   const endCountdown = useCallback(() => setShowCountdown(false), []);
   const chromeOpacity = useRef(new Animated.Value(matchResult ? 0 : 1)).current;
 
-  const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
 
   useEffect(() => {
     if (session?.status === 'waiting') {
@@ -123,13 +140,17 @@ export default function SwipeScreen() {
   }, [session, router]);
 
   useEffect(() => {
-    if (isTimerRunning) {
-      timerRef.current = setInterval(tickTimer, 1000);
-    }
+    if (!isTimerRunning) return;
+    tickTimer();
+    const timer = setInterval(tickTimer, 1000);
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active') tickTimer();
+    });
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+      clearInterval(timer);
+      listener.remove();
     };
-  }, [isTimerRunning]);
+  }, [isTimerRunning, tickTimer]);
 
   useEffect(() => {
     if (matchResult) {
@@ -216,14 +237,12 @@ export default function SwipeScreen() {
 
   const handleSwipe = useCallback(
     (restaurant: Restaurant, direction: VoteType) => {
+      const { session: current, currentCardIndex: index } = useSessionStore.getState();
+      if (current?.status !== 'swiping' || current.restaurants[index]?.id !== restaurant.id) return;
       castVote(participantId, restaurant.id, direction);
       nextCard(participantId);
-      const match = checkForMatch();
-      if (match) {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      }
     },
-    [participantId, castVote, nextCard, checkForMatch],
+    [participantId, castVote, nextCard],
   );
 
   const handleAIDecision = () => {
@@ -236,19 +255,6 @@ export default function SwipeScreen() {
 
   const handleMatchContinue = () => {
     approveKeepBrowsing(participantId);
-  };
-
-  const handleOrderNow = () => {
-    const restaurant = matchResult?.restaurant;
-    if (restaurant?.externalUrl) {
-      void openRestaurantLink(restaurant.externalUrl, restaurant.source);
-      return;
-    }
-    Alert.alert(
-      t('swipe.orderTitle'),
-      t('swipe.orderBody', { name: restaurant?.name ?? '' }),
-      [{ text: t('common.ok') }],
-    );
   };
 
   const handleLeave = () => {
@@ -306,7 +312,7 @@ export default function SwipeScreen() {
         <Stack.Toolbar.View hidden={chromeHidden}>
           <View style={styles.headerEnd}>
             {session.timerDuration > 0 && (
-              <Timer timeRemaining={timeRemaining} totalTime={session.timerDuration} compact />
+              <CountdownBadge total={session.timerDuration} />
             )}
             <Text style={[styles.counterText, hasBackdrop && styles.textOnPhoto]}>
               {Math.min(currentCardIndex + 1, session.restaurants.length)}
@@ -472,8 +478,7 @@ export default function SwipeScreen() {
         <MatchAnimation
           result={displayedMatch}
           onContinue={handleMatchContinue}
-          onOrderNow={handleOrderNow}
-          onOrdered={() => {
+          onLinkOpened={() => {
             const id = matchResult?.restaurant.id;
             leaveSession(participantId);
             router.replace({ pathname: '/enjoy', params: { restaurantId: id ?? '' } });

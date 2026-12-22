@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Dimensions, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Dimensions, ScrollView, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
@@ -25,7 +25,7 @@ const RATINGS: { value: -1 | 0 | 1; emoji: string; label: string }[] = [
 ];
 
 /**
- * After ordering: the game is over. A calm "enjoy" with what you ordered and who you're eating with,
+ * After opening a restaurant: the game is over. A calm "enjoy" with what you ordered and who you're eating with,
  * a one-tap rating for later (it lands on the profile), and the way home.
  */
 export default function EnjoyScreen() {
@@ -57,13 +57,13 @@ export default function EnjoyScreen() {
     <View style={styles.root}>
       <HomeMosaic heightRatio={0.5} />
       <SafeAreaView style={styles.flex}>
-        <View style={styles.content}>
+        <ScrollView contentContainerStyle={styles.content}>
           <Glass radius={borderRadius.full} tint="rgba(255, 255, 255, 0.75)" style={styles.kickerPill}>
             <Text style={styles.kicker}>{t('enjoy.kicker')}</Text>
           </Glass>
           <Text style={styles.title}>{t('enjoy.title')}</Text>
 
-          {/* What's on its way */}
+          {/* Selected restaurant */}
           <Glass radius={borderRadius.xl} tint={RESTING_TINT} style={styles.card}>
             <Image source={{ uri: r.image }} style={styles.photo} contentFit="cover" cachePolicy="memory-disk" />
             <View style={styles.cardText}>
@@ -104,7 +104,7 @@ export default function EnjoyScreen() {
                   <Glass
                     radius={borderRadius.lg}
                     interactive
-                    tint={on ? 'rgba(255, 107, 53, 0.9)' : RESTING_TINT}
+                    tint={on ? colors.primaryDark : RESTING_TINT}
                     style={styles.rate}
                   >
                     <Text style={styles.rateEmoji}>{x.emoji}</Text>
@@ -115,12 +115,12 @@ export default function EnjoyScreen() {
             })}
           </View>
           <Text style={styles.rateHint}>{t('enjoy.rateHint')}</Text>
-        </View>
+        </ScrollView>
 
         <View style={styles.bottom}>
           <GlassButton title={t('enjoy.home')} onPress={home} />
           {r.externalUrl ? (
-            <Pressable onPress={() => openRestaurantLink(r.externalUrl!, r.source)} hitSlop={8} style={styles.reopen}>
+            <Pressable accessibilityRole="link" onPress={() => openRestaurantLink(r.externalUrl!, r.source)} hitSlop={8} style={styles.reopen}>
               <Ionicons name="open-outline" size={16} color={colors.primaryDark} />
               <Text style={styles.reopenText}>{t('enjoy.reopen')}</Text>
             </Pressable>
@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.lg, padding: spacing.lg },
-  content: { flex: 1, alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingTop: SCREEN_H * 0.22 },
+  content: { flexGrow: 1, paddingBottom: spacing.md, alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingTop: SCREEN_H * 0.22 },
   kickerPill: { paddingHorizontal: 12, paddingVertical: 5 },
   kicker: { ...typography.footnote, fontWeight: '700', color: colors.primaryDark },
   title: {

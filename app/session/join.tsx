@@ -33,6 +33,7 @@ import { GlassButton } from '../../src/components/native/GlassButton';
 import { Glass } from '../../src/components/ui/Glass';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { HomeMosaic } from '../../src/components/HomeMosaic';
+import { inviteCode } from '../../src/utils/inviteCode';
 import { useSessionStore } from '../../src/store/sessionStore';
 import { useAuthStore } from '../../src/store/authStore';
 import { useUserStore } from '../../src/store/userStore';
@@ -51,7 +52,14 @@ export default function JoinSessionScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user, setName } = useUserStore();
-  const { joinSession, joinRemoteSession, isOnline, initAuth } = useSessionStore();
+  const joinRemoteSession = useSessionStore((s) => s.joinRemoteSession);
+  const initAuth = useSessionStore((s) => s.initAuth);
+  const joining = useRef(false);
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const [code, setCode] = useState('');
   const authUser = useAuthStore((s) => s.user);
   // Signed in with a name on the account → the name field is hidden and the account name is used
@@ -85,25 +93,22 @@ export default function JoinSessionScreen() {
   const canJoin = code.length === CODE_LENGTH && !!displayName.trim();
 
   const handleJoin = async (codeToJoin = code) => {
-    if (codeToJoin.length < CODE_LENGTH || !displayName.trim() || isJoining) return;
-    setName(displayName);
+    if (codeToJoin.length !== CODE_LENGTH || !displayName.trim() || joining.current) return;
+    joining.current = true;
+    setName(displayName.trim());
     setIsJoining(true);
     setError(null);
 
     try {
-      let success = false;
+      if (!useSessionStore.getState().isOnline) await initAuth();
+      if (!active.current) return;
+      if (!useSessionStore.getState().isOnline) throw new Error('offline');
+      const success = await joinRemoteSession(codeToJoin, user.id, displayName.trim(), () => active.current);
 
-      if (isOnline) {
-        success = await joinRemoteSession(codeToJoin, user.id, displayName);
-      }
-
-      if (!success) {
-        success = joinSession(codeToJoin, user.id, displayName);
-      }
-
+      if (!active.current) return;
       if (success) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        router.push('/session/lobby');
+        router.replace('/session/lobby');
       } else {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         setError(t('join.alertBody'));
@@ -116,18 +121,30 @@ export default function JoinSessionScreen() {
           withTiming(0, ease),
         );
       }
+    } catch {
+      setError(t('auth.errorNetwork'));
     } finally {
+      joining.current = false;
       setIsJoining(false);
     }
   };
 
   const handlePaste = async () => {
-    const text = await Clipboard.getStringAsync();
-    if (text) handleCodeChange(text);
+    try {
+      const pasted = inviteCode(await Clipboard.getStringAsync());
+      if (pasted) handleCodeChange(pasted);
+      else setError(t('join.invalid'));
+    } catch {
+      setError(t('join.invalid'));
+    }
   };
 
   const handleCodeChange = (text: string) => {
-    const next = text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
+    const next = text.length > CODE_LENGTH ? inviteCode(text) : text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (next === null) {
+      setError(t('join.invalid'));
+      return;
+    }
     setCode(next);
     if (error) setError(null);
     if (next.length > code.length) void Haptics.selectionAsync();
@@ -153,7 +170,7 @@ export default function JoinSessionScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, keyboardUp && { paddingTop: insets.top + 56 }]}
           keyboardShouldPersistTaps="handled"
           bounces={false}
         >
@@ -167,7 +184,7 @@ export default function JoinSessionScreen() {
             <Pressable
               style={styles.codeRow}
               onPress={() => codeInputRef.current?.focus()}
-              accessibilityRole="none"
+              accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
             >
               {Array.from({ length: CODE_LENGTH }).map((_, i) => {
                 const char = code[i];
@@ -199,7 +216,7 @@ export default function JoinSessionScreen() {
             onChangeText={handleCodeChange}
             onFocus={() => setCodeFocused(true)}
             onBlur={() => setCodeFocused(false)}
-            maxLength={CODE_LENGTH}
+            editable={!isJoining}
             autoCapitalize="characters"
             autoCorrect={false}
             autoFocus
@@ -209,17 +226,16 @@ export default function JoinSessionScreen() {
             caretHidden
           />
           {error ? (
-            <Animated.Text entering={FadeIn.duration(150)} exiting={FadeOut.duration(120)} style={styles.errorText}>
+            <Animated.Text entering={FadeIn.duration(150)} exiting={FadeOut.duration(120)} accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.errorText}>
               {error}
             </Animated.Text>
-          ) : (
-            <Pressable onPress={handlePaste} hitSlop={8} accessibilityRole="button" style={styles.pasteWrap}>
+          ) : null}
+            <Pressable disabled={isJoining} onPress={handlePaste} hitSlop={8} accessibilityRole="button" style={styles.pasteWrap}>
               <Glass radius={borderRadius.full} interactive tint={RESTING_TINT} style={styles.pasteChip}>
                 <Ionicons name="clipboard-outline" size={16} color={colors.primaryDark} />
                 <Text style={styles.pasteText}>{t('join.paste')}</Text>
               </Glass>
             </Pressable>
-          )}
 
           {/* Guests: who you'll appear as — tap to change */}
           {!signedInName ? (
@@ -228,6 +244,9 @@ export default function JoinSessionScreen() {
               <Text style={styles.nameLabel}>{t('join.joiningAs')}</Text>
               <TextInput
                 style={styles.nameInput}
+                maxLength={30}
+                editable={!isJoining}
+                accessibilityLabel={t('join.namePlaceholder')}
                 value={displayName}
                 onChangeText={setDisplayName}
                 placeholder={t('join.namePlaceholder')}
@@ -271,6 +290,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     // The title sits where the grid has faded, like the code on the lobby
     paddingTop: SCREEN_H * 0.27,
+    paddingBottom: spacing.md,
   },
   kickerPill: { paddingHorizontal: 12, paddingVertical: 5 },
   kicker: { ...typography.footnote, fontWeight: '700', color: colors.primaryDark },

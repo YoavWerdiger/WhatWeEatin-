@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
@@ -20,7 +20,6 @@ import { useSessionStore } from '../../src/store/sessionStore';
 import { useUserStore } from '../../src/store/userStore';
 import { getFirebaseUid, isFirebaseConfigured } from '../../src/services/firebase';
 import { useParticipantNoticeAlert } from '../../src/hooks/useParticipantNoticeAlert';
-import { openRestaurantLink } from '../../src/utils/openRestaurantLink';
 import { useTranslation } from '../../src/i18n/t';
 import { colors } from '../../src/theme/colors';
 import { typography, fontFamilies } from '../../src/theme/typography';
@@ -138,15 +137,6 @@ export default function FingerScreen() {
   const handleLeave = () => {
     leaveSession(participantId);
     router.replace('/');
-  };
-
-  const handleOrderNow = () => {
-    const restaurant = displayedMatch?.restaurant;
-    if (restaurant?.externalUrl) {
-      void openRestaurantLink(restaurant.externalUrl, restaurant.source);
-      return;
-    }
-    Alert.alert(t('swipe.orderTitle'), t('swipe.orderBody', { name: restaurant?.name ?? '' }), [{ text: t('common.ok') }]);
   };
 
   if (!session) return null;
@@ -308,8 +298,7 @@ export default function FingerScreen() {
         <MatchAnimation
           result={displayedMatch}
           onContinue={() => approveKeepBrowsing(participantId)}
-          onOrderNow={handleOrderNow}
-          onOrdered={() => {
+          onLinkOpened={() => {
             const id = displayedMatch?.restaurant.id;
             leaveSession(participantId);
             router.replace({ pathname: '/enjoy', params: { restaurantId: id ?? '' } });

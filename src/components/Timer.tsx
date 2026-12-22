@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Animated as RNAnimated } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { colors } from '../theme/colors';
 import { typography, fontFamilies } from '../theme/typography';
 import { borderRadius, spacing } from '../theme/spacing';
@@ -14,10 +15,12 @@ interface TimerProps {
 export function Timer({ timeRemaining, totalTime, compact = false }: TimerProps) {
   const pulseAnim = useRef(new RNAnimated.Value(1)).current;
   const isUrgent = totalTime > 0 && timeRemaining <= 30;
+  const reduced = useReducedMotion();
   const isCritical = totalTime > 0 && timeRemaining <= 10;
+  const shouldPulse = isCritical && !reduced && timeRemaining > 0;
 
   useEffect(() => {
-    if (!isCritical) return;
+    if (!shouldPulse) return;
     const pulse = RNAnimated.loop(
       RNAnimated.sequence([
         RNAnimated.timing(pulseAnim, {
@@ -33,8 +36,8 @@ export function Timer({ timeRemaining, totalTime, compact = false }: TimerProps)
       ]),
     );
     pulse.start();
-    return () => pulse.stop();
-  }, [isCritical, pulseAnim]);
+    return () => { pulse.stop(); pulseAnim.setValue(1); };
+  }, [shouldPulse, pulseAnim]);
 
   if (totalTime <= 0) return null;
 
@@ -47,7 +50,7 @@ export function Timer({ timeRemaining, totalTime, compact = false }: TimerProps)
     ? colors.danger
     : isUrgent
     ? colors.warning
-    : colors.primary;
+    : colors.primaryDark;
 
   if (compact) {
     return (

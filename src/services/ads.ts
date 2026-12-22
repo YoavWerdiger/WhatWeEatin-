@@ -44,32 +44,31 @@ export const TEST_AD_UNIT_IDS = {
   },
 } as const;
 
-function envFlag(name: string): boolean {
-  const v = process.env[name];
-  return v === '1' || v === 'true' || v === 'TRUE';
+function envFlag(v: string | undefined): boolean {
+  return v === '1' || v?.toLowerCase() === 'true';
 }
 
-function envOr(name: string, fallback: string): string {
-  const v = process.env[name]?.trim();
+function envOr(value: string | undefined, fallback: string): string {
+  const v = value?.trim();
   return v || fallback;
 }
 
 export const adsConfig = {
   /** Master kill-switch. Off by default so Expo Go / local work stays clean. */
-  enabled: envFlag('EXPO_PUBLIC_ADS_ENABLED'),
+  enabled: envFlag(process.env.EXPO_PUBLIC_ADS_ENABLED),
   /** When true (default), use Google test unit IDs even if production IDs are set. */
-  useTestIds: !envFlag('EXPO_PUBLIC_ADS_USE_PRODUCTION_IDS'),
+  useTestIds: !envFlag(process.env.EXPO_PUBLIC_ADS_USE_PRODUCTION_IDS),
   androidAppId: envOr(
-    'EXPO_PUBLIC_ADMOB_ANDROID_APP_ID',
+    process.env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID,
     TEST_AD_UNIT_IDS.app.android,
   ),
-  iosAppId: envOr('EXPO_PUBLIC_ADMOB_IOS_APP_ID', TEST_AD_UNIT_IDS.app.ios),
+  iosAppId: envOr(process.env.EXPO_PUBLIC_ADMOB_IOS_APP_ID, TEST_AD_UNIT_IDS.app.ios),
   androidBannerUnitId: envOr(
-    'EXPO_PUBLIC_ADMOB_ANDROID_BANNER_UNIT_ID',
+    process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_UNIT_ID,
     TEST_AD_UNIT_IDS.banner.android,
   ),
   iosBannerUnitId: envOr(
-    'EXPO_PUBLIC_ADMOB_IOS_BANNER_UNIT_ID',
+    process.env.EXPO_PUBLIC_ADMOB_IOS_BANNER_UNIT_ID,
     TEST_AD_UNIT_IDS.banner.ios,
   ),
 };
@@ -91,7 +90,7 @@ export function isExpoGo(): boolean {
  */
 export function isNativeAdsAvailable(): boolean {
   if (isExpoGo()) return false;
-  return envFlag('EXPO_PUBLIC_ADS_NATIVE_LINKED');
+  return envFlag(process.env.EXPO_PUBLIC_ADS_NATIVE_LINKED);
 }
 
 export function getBannerUnitId(): string {

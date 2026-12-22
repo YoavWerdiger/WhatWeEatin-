@@ -2,45 +2,43 @@ import React, { useRef, useEffect } from 'react';
 import {
   View,
   Text,
-  Image,
+  ScrollView,
   StyleSheet,
-  Dimensions,
   Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { colors } from '../src/theme/colors';
 import { typography, fontFamilies } from '../src/theme/typography';
-import { spacing, borderRadius, shadows } from '../src/theme/spacing';
+import { spacing } from '../src/theme/spacing';
 import { GlassButton } from '../src/components/native/GlassButton';
 import { useUserStore } from '../src/store/userStore';
 import { useAuthStore } from '../src/store/authStore';
-import { useSessionStore } from '../src/store/sessionStore';
 import { useTranslation } from '../src/i18n/t';
 import { AdBanner } from '../src/components/ads/AdBanner';
 import { HomeMosaic } from '../src/components/HomeMosaic';
 
-const { width } = Dimensions.get('window');
+import { isFirebaseConfigured } from '../src/services/firebase';
+import { useReducedMotion } from 'react-native-reanimated';
 
 export default function HomeScreen() {
   const { t } = useTranslation();
   const router = useRouter();
-  const { user } = useUserStore();
+  const user = useUserStore((s) => s.user);
+  const demo = !isFirebaseConfigured();
+  const reduceMotion = useReducedMotion();
   const authUser = useAuthStore((s) => s.user);
-  const initSessionAuth = useSessionStore((s) => s.initAuth);
   const displayName = authUser?.displayName || user.name;
 
-  useEffect(() => {
-    initSessionAuth();
-  }, []);
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(40)).current;
+  const fadeAnim = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+  const slideAnim = useRef(new Animated.Value(reduceMotion ? 0 : 24)).current;
 
   useEffect(() => {
-    Animated.parallel([
+    if (reduceMotion) return;
+    const entrance = Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 600,
+        duration: 280,
         useNativeDriver: true,
       }),
       Animated.spring(slideAnim, {
@@ -49,62 +47,65 @@ export default function HomeScreen() {
         friction: 7,
         useNativeDriver: true,
       }),
-    ]).start();
-
-  }, []);
+    ]);
+    entrance.start();
+    return () => entrance.stop();
+  }, [reduceMotion, fadeAnim, slideAnim]);
 
   return (
     <SafeAreaView style={styles.container}>
       {/* Backdrop: a tilted grid of food photos drifting under an orange wash */}
       <HomeMosaic />
 
-      <Animated.View
-        style={[
-          styles.content,
-          {
-            opacity: fadeAnim,
-            transform: [{ translateY: slideAnim }],
-          },
-        ]}
-      >
-        {/* Two-tone title: the question's second line in brand orange */}
-        <Text style={styles.title}>
-          {t('home.title').split('\n').map((line, i, all) => (
-            <Text key={i} style={i === all.length - 1 && all.length > 1 ? styles.titleAccent : undefined}>
-              {line}
-              {i < all.length - 1 ? '\n' : ''}
-            </Text>
-          ))}
-        </Text>
-        <Text style={styles.subtitle}>{t('home.subtitle')}</Text>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <Animated.View
+          style={[
+            styles.content,
+            {
+              opacity: fadeAnim,
+              transform: [{ translateY: slideAnim }],
+            },
+          ]}
+        >
+          {/* Two-tone title: the question's second line in brand orange */}
+          <Text style={styles.title} accessibilityRole="header">
+            {t('home.title').split('\n').map((line, i, all) => (
+              <Text key={i} style={i === all.length - 1 && all.length > 1 ? styles.titleAccent : undefined}>
+                {line}
+                {i < all.length - 1 ? '\n' : ''}
+              </Text>
+            ))}
+          </Text>
+          <Text style={styles.subtitle}>{demo ? t('demo.hint') : t('home.subtitle')}</Text>
 
-        <View style={styles.actions}>
+          <View style={styles.actions}>
+            <GlassButton
+              title={demo ? t('demo.title') : t('home.createSession')}
+              onPress={() => router.push('/session/create')}
+            />
+            {!demo && <GlassButton
+              title={t('home.joinSession')}
+              prominent={false}
+              onPress={() => router.push('/session/join')}
+            />}
+          </View>
+        </Animated.View>
+
+        {!demo && <View style={styles.footer}>
+          {/* Low-risk placement: between sessions on home — never on swipe stack */}
+          <AdBanner placement="home_footer" />
           <GlassButton
-            title={t('home.createSession')}
-            onPress={() => router.push('/session/create')}
-          />
-          <GlassButton
-            title={t('home.joinSession')}
+            title={
+              authUser?.provider === 'anonymous'
+                ? t('home.guestHint')
+                : displayName || authUser?.email || t('home.signedIn')
+            }
             prominent={false}
-            onPress={() => router.push('/session/join')}
+            fullWidth={false}
+            onPress={() => router.push(authUser?.provider === 'anonymous' ? '/auth' : '/account')}
           />
-        </View>
-      </Animated.View>
-
-      <View style={styles.footer}>
-        {/* Low-risk placement: between sessions on home — never on swipe stack */}
-        <AdBanner placement="home_footer" />
-        <GlassButton
-          title={
-            authUser?.provider === 'anonymous'
-              ? t('home.guestHint')
-              : displayName || authUser?.email || t('home.signedIn')
-          }
-          prominent={false}
-          fullWidth={false}
-          onPress={() => router.push(authUser?.provider === 'anonymous' ? '/auth' : '/account')}
-        />
-      </View>
+        </View>}
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -113,10 +114,10 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
-    paddingHorizontal: spacing.lg,
   },
+  scroll: { flexGrow: 1, paddingTop: spacing.lg, paddingHorizontal: spacing.lg },
   content: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: 'flex-end',
     gap: spacing.lg,
     paddingBottom: spacing.xl,
@@ -131,7 +132,7 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   titleAccent: {
-    color: colors.primary,
+    color: colors.primaryDark,
   },
   subtitle: {
     ...typography.body,

@@ -37,7 +37,10 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   init: () => {
     if (!isFirebaseConfigured()) {
-      set({ isInitialized: true, isLoading: false });
+      set({
+        isInitialized: true, isLoading: false,
+        user: { uid: 'demo', email: null, displayName: null, photoURL: null, provider: 'anonymous' },
+      });
       return () => {};
     }
 
@@ -115,7 +118,7 @@ export const useAuthStore = create<AuthState>((set) => ({
           isLoading: false,
         });
       } else {
-        set({ isLoading: false });
+        set({ isLoading: false, error: t('auth.errorNetwork') });
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : t('auth.errorGeneric');
@@ -148,10 +151,8 @@ function getFirebaseAuthCode(err: unknown): string {
 
 function translateFirebaseError(err: unknown, context: AuthErrorContext): string {
   const code = getFirebaseAuthCode(err);
-  const message = err instanceof Error ? err.message : String(err ?? '');
-
   const byCode: Partial<Record<string, MessageKey>> = {
-    'auth/operation-not-allowed': 'auth.errorOperationNotAllowed',
+    'auth/operation-not-allowed': 'auth.errorGeneric',
     'auth/email-already-in-use': 'auth.errorEmailInUse',
     'auth/invalid-email': 'auth.errorInvalidEmail',
     'auth/weak-password': 'auth.errorWeakPassword',
@@ -167,7 +168,7 @@ function translateFirebaseError(err: unknown, context: AuthErrorContext): string
   if (code === 'auth/invalid-credential') {
     return t(
       context === 'google'
-        ? 'auth.errorGoogleCredential'
+        ? 'auth.errorGoogleFailed'
         : 'auth.errorInvalidCredential',
     );
   }
@@ -176,6 +177,5 @@ function translateFirebaseError(err: unknown, context: AuthErrorContext): string
   if (key) return t(key);
 
   if (context === 'google') return t('auth.errorGoogleFailed');
-  if (context === 'register') return message || t('auth.errorGeneric');
-  return message || t('auth.errorGeneric');
+  return t('auth.errorGeneric');
 }

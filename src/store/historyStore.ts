@@ -11,8 +11,8 @@ export interface PastMatch {
     source: RestaurantSource;
   };
   players: Pick<SessionUser, 'id' | 'name' | 'avatar'>[];
-  /** Tapped "order" from the match screen */
-  ordered?: boolean;
+  /** Last successful handoff from the match screen, never proof of a purchase. */
+  linkOpenedAt?: number;
   /** How it was: 1 loved it, 0 okay, -1 not again */
   rating?: -1 | 0 | 1;
 }
@@ -22,8 +22,8 @@ const MAX = 60;
 interface HistoryState {
   matches: PastMatch[];
   addMatch: (restaurant: Restaurant, players: SessionUser[]) => void;
-  /** The latest entry for this restaurant was ordered */
-  markOrdered: (restaurantId: string) => void;
+  /** The latest entry for this restaurant had its link opened */
+  markLinkOpened: (restaurantId: string) => void;
   rate: (key: string, rating: -1 | 0 | 1) => void;
 }
 
@@ -54,12 +54,12 @@ export const useHistoryStore = create<HistoryState>()(
           };
           return { matches: [entry, ...state.matches].slice(0, MAX) };
         }),
-      markOrdered: (restaurantId) =>
+      markLinkOpened: (restaurantId) =>
         set((state) => {
           const i = state.matches.findIndex((m) => m.restaurant.id === restaurantId);
           if (i < 0) return state;
           const matches = [...state.matches];
-          matches[i] = { ...matches[i], ordered: true };
+          matches[i] = { ...matches[i], linkOpenedAt: Date.now() };
           return { matches };
         }),
       rate: (key, rating) =>

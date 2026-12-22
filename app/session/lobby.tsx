@@ -22,6 +22,7 @@ import { spacing, borderRadius, continuous } from '../../src/theme/spacing';
 import { GlassButton } from '../../src/components/native/GlassButton';
 import { LobbyPlayers } from '../../src/components/LobbyPlayers';
 import { HomeMosaic } from '../../src/components/HomeMosaic';
+import { DEFAULT_LOCATION } from '../../src/services/location';
 import { useSessionStore } from '../../src/store/sessionStore';
 import { useUserStore } from '../../src/store/userStore';
 import { getFirebaseUid, isFirebaseConfigured } from '../../src/services/firebase';
@@ -40,7 +41,11 @@ export default function LobbyScreen() {
   const firebaseUid = useSessionStore((s) => s.firebaseUid);
   const leaveSession = useSessionStore((s) => s.leaveSession);
   const toggleLobbyReady = useSessionStore((s) => s.toggleLobbyReady);
-  const { session, startSwiping } = useSessionStore();
+  const session = useSessionStore((s) => s.session);
+  const startSwiping = useSessionStore((s) => s.startSwiping);
+  const fallbackCity = useSessionStore((s) => s.userLocation === DEFAULT_LOCATION);
+  const copyTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
   useParticipantNoticeAlert();
   const [copied, setCopied] = useState(false);
 
@@ -71,7 +76,6 @@ export default function LobbyScreen() {
     return null;
   }
 
-  const playPath = getPlayRouteForGameMode(session.gameMode);
 
   const modeLabel =
     session.gameMode === 'roulette'
@@ -83,7 +87,6 @@ export default function LobbyScreen() {
   const go = (force: boolean) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     startSwiping(force);
-    router.replace(playPath);
   };
   // The host can always start; if someone isn't ready yet, confirm first
   const handleStart = () => {
@@ -113,14 +116,22 @@ export default function LobbyScreen() {
   const handleShare = async () => {
     try {
       await Share.share({ message: t('create.shareMessage', { code: session.code }) });
-    } catch {}
+    } catch {
+      Alert.alert(t('auth.errorGeneric'));
+    }
   };
 
   const copyCode = async () => {
-    await Clipboard.setStringAsync(session.code);
+    try {
+      if (!await Clipboard.setStringAsync(session.code)) throw new Error('Copy failed');
+    } catch {
+      Alert.alert(t('auth.errorGeneric'));
+      return;
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopied(false), 1600);
   };
 
   const dishPhotos = session.restaurants.map((r) => r.image).filter(Boolean);
@@ -179,7 +190,7 @@ export default function LobbyScreen() {
       >
         <View style={styles.codeBlock}>
           {/* Tap the code to copy it */}
-          <Pressable onPress={copyCode} accessibilityRole="button" accessibilityHint={t('lobby.copied')} style={styles.codePress}>
+          <Pressable onPress={copyCode} accessibilityRole="button" accessibilityLabel={session.code.split('').join(' ')} accessibilityHint={t('tableReady.copy')} style={styles.codePress}>
             {/* The same glass tag as join / create, so it reads over the grid */}
             <Glass radius={borderRadius.full} tint="rgba(255, 255, 255, 0.75)" style={styles.kickerPill}>
               <Text style={[styles.codeLabel, copied && styles.codeLabelCopied]}>
@@ -197,6 +208,7 @@ export default function LobbyScreen() {
           </View>
         </View>
 
+        {fallbackCity && <Text style={styles.status}>{t('create.fallbackCity')}</Text>}
         {/* Who's in (and ready), plus a card to invite one more */}
         <View style={styles.tableArea}>
           <LobbyPlayers

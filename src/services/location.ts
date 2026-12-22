@@ -16,7 +16,8 @@ export async function getCurrentLocation(): Promise<UserLocation | null> {
     const hasPermission = await requestLocationPermission();
     if (!hasPermission) return null;
 
-    const location = await Location.getCurrentPositionAsync({
+    const recent = await Location.getLastKnownPositionAsync({ maxAge: 60_000, requiredAccuracy: 250 }).catch(() => null);
+    const location = recent ?? await Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
     });
 
@@ -54,9 +55,6 @@ function isInIsrael(lat: number, lon: number): boolean {
 export function ensureIsraeliLocation(location: UserLocation | null): UserLocation {
   if (!location) return DEFAULT_LOCATION;
   if (!isInIsrael(location.latitude, location.longitude)) {
-    console.log(
-      `[Location] ${location.city || 'Unknown'} (${location.latitude.toFixed(2)},${location.longitude.toFixed(2)}) is outside Israel — using Tel Aviv`,
-    );
     return DEFAULT_LOCATION;
   }
   return location;

@@ -25,7 +25,7 @@ type AdBannerProps = {
 export function AdBanner({ placement, style }: AdBannerProps) {
   const { t, isRTL } = useTranslation();
 
-  if (!shouldShowAds(placement)) {
+  if (!__DEV__ || !shouldShowAds(placement)) {
     return null;
   }
 

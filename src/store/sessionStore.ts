@@ -9,7 +9,6 @@ import {
   MatchResult,
   MatchStrategy,
   SessionFilters,
-  CUISINE_OPTIONS,
   CreateSessionOptions,
   GameMode,
   RouletteSpinResult,
@@ -24,7 +23,6 @@ import {
 import { fetchAllRestaurants } from '../services/restaurants';
 import {
   getCurrentLocation,
-  DEFAULT_LOCATION,
   UserLocation,
   ensureIsraeliLocation,
 } from '../services/location';
@@ -39,6 +37,7 @@ import {
   approveKeepBrowsingVote,
   syncSessionMatched,
   setFingerPick,
+  setLobbyReady,
 } from '../services/session';
 import {
   ensureAnonymousAuth,
@@ -47,68 +46,7 @@ import {
 } from '../services/firebase';
 import { SESSION } from '../utils/constants';
 
-// ---------------------------------------------------------------------------
-// Filter logic
-// ---------------------------------------------------------------------------
-
-const CUISINE_KEYWORD_MAP: Record<string, string[]> = {
-  pizza: ['pizza', 'פיצה', 'pizzeria'],
-  sushi: ['sushi', 'סושי', 'japanese', 'יפני'],
-  burger: ['burger', 'המבורגר', 'burgers'],
-  asian: ['asian', 'אסייתי', 'chinese', 'thai', 'תאילנדי', 'סיני', 'wok'],
-  italian: ['italian', 'איטלקי', 'pasta', 'פסטה'],
-  mexican: ['mexican', 'מקסיקני', 'burrito', 'taco'],
-  indian: ['indian', 'הודי', 'curry'],
-  hummus: ['hummus', 'חומוס', 'falafel', 'פלאפל', 'middle eastern', 'שווארמה', 'shawarma'],
-  grill: ['grill', 'גריל', 'steak', 'סטייק', 'meat', 'בשרים', 'bbq'],
-  seafood: ['seafood', 'fish', 'דגים', 'פירות ים'],
-  vegan: ['vegan', 'טבעוני', 'vegetarian', 'צמחוני', 'plant'],
-  breakfast: ['breakfast', 'בוקר', 'brunch', 'ברנץ'],
-  dessert: ['dessert', 'קינוח', 'cake', 'עוגה', 'ice cream', 'גלידה', 'chocolate', 'bakery'],
-  coffee: ['coffee', 'קפה', 'cafe', 'בית קפה'],
-};
-
-function matchesCuisineFilter(restaurant: Restaurant, selectedCuisines: string[]): boolean {
-  if (selectedCuisines.length === 0) return true;
-
-  const name = restaurant.name.toLowerCase();
-  const cuisine = restaurant.cuisine.toLowerCase();
-  const combined = `${name} ${cuisine}`;
-
-  return selectedCuisines.some((key) => {
-    const keywords = CUISINE_KEYWORD_MAP[key] || [key];
-    return keywords.some((kw) => combined.includes(kw.toLowerCase()));
-  });
-}
-
-function applyFilters(restaurants: Restaurant[], filters: SessionFilters): Restaurant[] {
-  let result = restaurants;
-
-  if (filters.cuisines.length > 0) {
-    result = result.filter((r) => matchesCuisineFilter(r, filters.cuisines));
-  }
-
-  if (filters.maxPriceLevel < 4) {
-    result = result.filter((r) => r.priceLevel <= filters.maxPriceLevel);
-  }
-
-  if (filters.kosherOnly) {
-    result = result.filter((r) => {
-      const name = r.name.toLowerCase();
-      const cuisine = r.cuisine.toLowerCase();
-      return name.includes('כשר') || name.includes('kosher') ||
-             cuisine.includes('כשר') || cuisine.includes('kosher');
-    });
-  }
-
-  // If filters are too restrictive, keep at least 10 restaurants
-  if (result.length < 10 && restaurants.length >= 10) {
-    console.log(`[Filters] Only ${result.length} results, relaxing to show more`);
-    return restaurants.slice(0, Math.max(result.length * 3, 30));
-  }
-
-  return result;
-}
+import { applyFilters } from '../utils/restaurantFilters';
 
 type Unsubscribe = () => void;
 
@@ -131,11 +69,11 @@ interface SessionState {
     options?: CreateSessionOptions,
   ) => string;
   loadRestaurants: (filters?: SessionFilters) => Promise<void>;
-  joinSession: (code: string, userId: string, userName: string) => boolean;
   joinRemoteSession: (
     code: string,
     userId: string,
     userName: string,
+    active?: () => boolean,
   ) => Promise<boolean>;
   /** `force`: the host starts before everyone tapped Ready (after confirming) */
   startSwiping: (force?: boolean) => void;
@@ -162,7 +100,6 @@ interface SessionState {
   startTimer: () => void;
   tickTimer: () => void;
   updateUserOnlineStatus: (userId: string, isOnline: boolean) => void;
-  addBotVotes: () => void;
   getPickyRanking: () => { user: SessionUser; rejectRate: number }[];
   leaveSession: (explicitUserId?: string) => void;
   /** Shown once when the Firestore `users` list shrinks (someone else left). */
@@ -200,7 +137,8 @@ function timerPatchForSession(
       session.timerDuration,
       session.timerStartedAt,
     );
-    return { isTimerRunning: remaining > 0, timeRemaining: remaining };
+    // The next tick must also process an already expired round after resume.
+    return { isTimerRunning: true, timeRemaining: remaining };
   }
   return {
     isTimerRunning: false,
@@ -276,6 +214,7 @@ function applyRemoteSessionUpdate(
   updated: Session,
 ): Partial<SessionState> {
   const prev = getState().session;
+  if (!prev || prev.id !== updated.id) return {};
   let next = mergeGameModeFromLocal(prev, updated);
 
   // Don't wipe a local deck if Firestore still has [] (failed / pending sync).
@@ -520,113 +459,58 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       session,
       currentCardIndex: 0,
       matchResult: null,
+      isTimerRunning: false,
+      isLoadingRestaurants: false,
+      userLocation: null,
       timeRemaining: timerDuration > 0 ? timerDuration : 0,
       loadError: null,
       _unsubscribe: null,
     });
 
-    if (__DEV__) {
-      console.log('[createSession] gameMode=', gameMode, 'code=', code);
-    }
-
-    // Push to Firestore, then subscribe so the host sees real players joining
-    if (isFirebaseConfigured()) {
-      void createFirebaseSession(session, uid).then(() => {
-        const unsub = subscribeToSession(code, (updated) => {
-          set(applyRemoteSessionUpdate(get, updated));
-        });
-        set({ _unsubscribe: unsub });
-      });
-    }
-
     return code;
   },
 
   loadRestaurants: async (filters) => {
+    const initial = get().session;
+    if (!initial || get().isLoadingRestaurants || initial.restaurants.length) return;
+    const active = () => get().session?.id === initial.id;
     set({ isLoadingRestaurants: true, loadError: null });
-
     try {
-      const rawLocation = await getCurrentLocation();
-      const loc = ensureIsraeliLocation(rawLocation);
-      console.log('[loadRestaurants] Location:', JSON.stringify(loc));
-      set({ userLocation: loc });
-
-      let restaurants = await fetchAllRestaurants(
-        loc.latitude,
-        loc.longitude,
-        loc.city,
-      );
-
-      if (filters) {
-        restaurants = applyFilters(restaurants, filters);
-        console.log(`[loadRestaurants] After filters: ${restaurants.length}`);
-      }
-
-      // Shuffle + cap so swipe deck and Firestore stay manageable
-      restaurants = [...restaurants]
-        .sort(() => Math.random() - 0.5)
+      const online = isFirebaseConfigured();
+      const loc = online ? ensureIsraeliLocation(await getCurrentLocation()) : null;
+      if (!active()) return;
+      const candidates = loc
+        ? await fetchAllRestaurants(loc.latitude, loc.longitude, loc.city)
+        : [...MOCK_RESTAURANTS];
+      if (!active()) return;
+      const restaurants = (filters ? applyFilters(candidates, filters) : candidates)
         .slice(0, SESSION.MAX_RESTAURANTS);
-      console.log(`[loadRestaurants] Deck size: ${restaurants.length}`);
+      if (!restaurants.length) return;
 
-      const { session } = get();
-      if (session) {
-        const updated = { ...session, restaurants };
-        set({ session: updated, isLoadingRestaurants: false });
-        get()._syncToFirebase({
-          restaurants,
-          gameMode: updated.gameMode,
-        });
-      } else {
-        set({ isLoadingRestaurants: false });
+      // Publish a complete deck once. Never advertise an empty or unsynced room.
+      const session = { ...initial, restaurants };
+      if (online) {
+        await createFirebaseSession(session, session.hostId);
+        if (!active()) {
+          void removeUserFromSessionDoc(session.code, session.hostId);
+          return;
+        }
       }
-    } catch (error) {
-      console.warn('[loadRestaurants] Error:', error);
-      const fallback = [...MOCK_RESTAURANTS]
-        .sort(() => Math.random() - 0.5)
-        .slice(0, SESSION.MAX_RESTAURANTS);
-      const { session } = get();
-      if (session) {
-        set({
-          session: { ...session, restaurants: fallback },
-          isLoadingRestaurants: false,
-          loadError: 'Could not fetch restaurants. Using sample data.',
-          userLocation: DEFAULT_LOCATION,
+      set({ session, userLocation: loc });
+      if (online) {
+        const unsub = subscribeToSession(session.code, (updated) => {
+          if (active()) set(applyRemoteSessionUpdate(get, updated));
         });
-        get()._syncToFirebase({
-          restaurants: fallback,
-          gameMode: session.gameMode,
-        });
-      } else {
-        set({
-          isLoadingRestaurants: false,
-          loadError: 'Failed to load restaurants.',
-        });
+        set({ _unsubscribe: unsub });
       }
+    } catch {
+      if (active()) set({ loadError: t('auth.errorNetwork') });
+    } finally {
+      if (active()) set({ isLoadingRestaurants: false });
     }
   },
 
-  joinSession: (code, userId, userName) => {
-    const { session } = get();
-    if (!session || session.code !== code) return false;
-    if (session.users.length >= SESSION.MAX_USERS) return false;
-    if (session.users.find((u) => u.id === userId)) return true;
-
-    const newUser: SessionUser = {
-      id: userId,
-      name: userName,
-      isOnline: true,
-      hasFinishedSwiping: false,
-      votesCount: 0,
-      rejectCount: 0,
-    };
-
-    const updatedUsers = [...session.users, newUser];
-    set({ session: { ...session, users: updatedUsers } });
-    get()._syncToFirebase({ users: updatedUsers } as Partial<Session>);
-    return true;
-  },
-
-  joinRemoteSession: async (code, userId, userName) => {
+  joinRemoteSession: async (code, userId, userName, active) => {
     if (!isFirebaseConfigured()) return false;
 
     const uid = getFirebaseUid() || userId;
@@ -641,14 +525,20 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
     const remoteSession = await joinFirebaseSession(code, user);
     if (!remoteSession) return false;
+    if (active && !active()) {
+      if (get().session?.id !== remoteSession.id) void removeUserFromSessionDoc(code, uid);
+      return false;
+    }
 
-    // Subscribe to real-time updates
+    get()._unsubscribe?.();
     const unsub = subscribeToSession(code, (updated) => {
       set(applyRemoteSessionUpdate(get, updated));
     });
 
     set({
       session: remoteSession,
+      userLocation: null,
+      isLoadingRestaurants: false,
       currentCardIndex: 0,
       matchResult: null,
       _unsubscribe: unsub,
@@ -676,8 +566,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         return;
       }
     }
-
-    get().addBotVotes();
 
     const now = Date.now();
     const useTimer = session.timerDuration > 0;
@@ -789,7 +677,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   castVote: (userId, restaurantId, vote) => {
     const { session } = get();
-    if (!session) return;
+    if (!session || session.status !== 'swiping') return;
+    if (session.votes[userId]?.some((v) => v.restaurantId === restaurantId)) return;
 
     const newVote: Vote = { userId, restaurantId, vote, timestamp: Date.now() };
     const userVotes = [...(session.votes[userId] || []), newVote];
@@ -863,7 +752,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   checkForMatch: () => {
     const { session } = get();
-    if (!session || session.status === 'matched') return null;
+    if (!session || session.status !== 'swiping') return null;
 
     const exclude = session.snoozedMatchRestaurantIds ?? [];
     const result = findMatch(
@@ -953,7 +842,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     if (idx >= 0) ids.splice(idx, 1);
     else ids.push(userId);
     set({ session: { ...session, lobbyReadyIds: ids } });
-    get()._syncToFirebase({ lobbyReadyIds: ids });
+    void setLobbyReady(session.code, userId, idx < 0).catch(() => {
+      const current = get().session;
+      if (current?.id !== session.id || current.lobbyReadyIds !== ids) return;
+      set({ session: { ...current, lobbyReadyIds: session.lobbyReadyIds }, participantNotice: t('auth.errorNetwork') });
+    });
   },
 
   confirmMutualMatch: (restaurant) => {
@@ -1120,34 +1013,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     get()._syncToFirebase({ users: updatedUsers } as Partial<Session>);
   },
 
-  addBotVotes: () => {
-    const { session } = get();
-    if (!session) return;
-
-    const botUsers = session.users.filter((u) => u.id !== session.hostId);
-    const updatedVotes = { ...session.votes };
-
-    for (const bot of botUsers) {
-      const votes: Vote[] = session.restaurants.map((r) => {
-        const rand = Math.random();
-        let vote: VoteType;
-        if (rand < 0.15) vote = 'superlike';
-        else if (rand < 0.6) vote = 'like';
-        else vote = 'dislike';
-
-        return {
-          userId: bot.id,
-          restaurantId: r.id,
-          vote,
-          timestamp: Date.now(),
-        };
-      });
-      updatedVotes[bot.id] = votes;
-    }
-
-    set({ session: { ...session, votes: updatedVotes } });
-  },
-
   getPickyRanking: () => {
     const { session } = get();
     if (!session) return [];
@@ -1160,13 +1025,14 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     const { session } = get();
     const uid =
       getFirebaseUid() ?? get().firebaseUid ?? explicitUserId ?? undefined;
-    if (session?.code && uid && isFirebaseConfigured()) {
+    if (session?.code && uid && get()._unsubscribe && isFirebaseConfigured()) {
       void removeUserFromSessionDoc(session.code, uid);
     }
 
     get()._unsubscribe?.();
     set({
       session: null,
+      isLoadingRestaurants: false,
       currentCardIndex: 0,
       matchResult: null,
       participantNotice: null,

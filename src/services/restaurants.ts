@@ -3,8 +3,8 @@ import { MOCK_RESTAURANTS } from '../utils/mockData';
 
 const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
 
-const REQUEST_TIMEOUT_MS = 20_000;
-const MAX_RETRIES = 2;
+const REQUEST_TIMEOUT_MS = 6_000;
+const MAX_RETRIES = 1;
 
 async function fetchWithTimeout(
   url: string,
@@ -26,10 +26,10 @@ async function withRetry<T>(fn: () => Promise<T>, retries = MAX_RETRIES): Promis
     try {
       return await fn();
     } catch (err) {
+      if (err instanceof Error && (err.name === 'AbortError' || /API 4\d\d/.test(err.message))) throw err;
       lastErr = err;
-      console.warn(`[Retry] Attempt ${i + 1}/${retries + 1} failed:`, String(err));
       if (i < retries) {
-        await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
+        await new Promise((r) => setTimeout(r, 350 * (i + 1)));
       }
     }
   }
@@ -39,8 +39,7 @@ async function withRetry<T>(fn: () => Promise<T>, retries = MAX_RETRIES): Promis
 function safeJsonParse(text: string, label: string): unknown {
   try {
     return JSON.parse(text);
-  } catch (err) {
-    console.error(`[${label}] JSON parse failed. Length: ${text.length}, Preview: ${text.slice(0, 200)}`);
+  } catch {
     throw new Error(`${label}: Invalid JSON response`);
   }
 }
@@ -58,11 +57,15 @@ const dishCache = new Map<string, Promise<Dish[]>>();
  * flipped, and cached per venue for the session.
  */
 export function fetchWoltDishes(slug: string, limit = 4): Promise<Dish[]> {
-  const cached = dishCache.get(slug);
+  const key = JSON.stringify([slug, limit]);
+  const cached = dishCache.get(key);
   if (cached) return cached;
   const url = `https://consumer-api.wolt.com/consumer-api/consumer-assortment/v1/venues/slug/${slug}/assortment`;
   const p = fetchWithTimeout(url, {}, 10_000)
-    .then((res) => (res.ok ? res.json() : null))
+    .then((res) => {
+      if (!res.ok) throw new Error('Menu unavailable');
+      return res.json();
+    })
     .then((json: { items?: { name?: string; price?: number; images?: { url?: string }[] }[] } | null) => {
       const items = json?.items ?? [];
       return items
@@ -75,10 +78,11 @@ export function fetchWoltDishes(slug: string, limit = 4): Promise<Dish[]> {
         }));
     })
     .catch(() => {
-      dishCache.delete(slug);
+      if (dishCache.get(key) === p) dishCache.delete(key);
       return [];
     });
-  dishCache.set(slug, p);
+  if (dishCache.size >= 64) dishCache.delete(dishCache.keys().next().value!);
+  dishCache.set(key, p);
   return p;
 }
 
@@ -123,19 +127,17 @@ function inferWoltCuisine(tags?: string[]): string {
 
 async function fetchFromWolt(lat: number, lon: number): Promise<Restaurant[]> {
   const url = `https://restaurant-api.wolt.com/v1/pages/restaurants?lat=${lat}&lon=${lon}`;
-  console.log('[Wolt] Fetching:', url);
 
   const res = await fetchWithTimeout(url, {
     headers: { Accept: 'application/json' },
   });
-  console.log('[Wolt] Status:', res.status, 'Content-Type:', res.headers.get('content-type'));
+  if (__DEV__) console.log('[Wolt] Status:', res.status, 'Content-Type:', res.headers.get('content-type'));
   if (!res.ok) throw new Error(`Wolt API ${res.status}`);
 
   const text = await res.text();
-  console.log('[Wolt] Response size:', text.length, 'chars');
+  if (__DEV__) console.log('[Wolt] Response size:', text.length, 'chars');
 
   if (text.length < 100) {
-    console.warn('[Wolt] Response too short:', text.slice(0, 100));
     throw new Error('Wolt: Empty or invalid response');
   }
 
@@ -148,7 +150,7 @@ async function fetchFromWolt(lat: number, lon: number): Promise<Restaurant[]> {
 
   const sections = (data.sections || []) as Array<{ name: string; items?: Array<Record<string, unknown>> }>;
   const sectionNames = sections.map((s) => s.name);
-  console.log('[Wolt] Sections found:', JSON.stringify(sectionNames));
+  if (__DEV__) console.log('[Wolt] Sections found:', JSON.stringify(sectionNames));
 
   // Try multiple strategies to find the venue section
   let venuesSection = sections.find(
@@ -161,7 +163,7 @@ async function fetchFromWolt(lat: number, lon: number): Promise<Restaurant[]> {
       .filter((s) => (s.items?.length || 0) > 10)
       .sort((a, b) => (b.items?.length || 0) - (a.items?.length || 0))[0];
     if (venuesSection) {
-      console.log('[Wolt] Using fallback section:', venuesSection.name);
+      if (__DEV__) console.log('[Wolt] Using fallback section:', venuesSection.name);
     }
   }
 
@@ -171,7 +173,7 @@ async function fetchFromWolt(lat: number, lon: number): Promise<Restaurant[]> {
   }
 
   const items = venuesSection.items || [];
-  console.log('[Wolt] Section:', venuesSection.name, 'Items:', items.length);
+  if (__DEV__) console.log('[Wolt] Section:', venuesSection.name, 'Items:', items.length);
 
   const restaurants: Restaurant[] = [];
   let skippedNoVenue = 0;
@@ -205,6 +207,7 @@ async function fetchFromWolt(lat: number, lon: number): Promise<Restaurant[]> {
         : {}),
       source: 'wolt',
       slug: v.slug,
+      isKosher: v.tags?.some((tag) => /^(kosher|כשר)$/i.test(tag.trim())),
       externalUrl: `https://wolt.com/en/isr/${citySlug}/restaurant/${v.slug}`,
       blurhash: img.blurhash || undefined,
       description: v.short_description || undefined,
@@ -219,7 +222,7 @@ async function fetchFromWolt(lat: number, lon: number): Promise<Restaurant[]> {
     });
   }
 
-  console.log(`[Wolt] Parsed ${restaurants.length} restaurants (skipped: ${skippedNoVenue} no venue, ${skippedNoImage} no image)`);
+  if (__DEV__) console.log(`[Wolt] Parsed ${restaurants.length} restaurants (skipped: ${skippedNoVenue} no venue, ${skippedNoImage} no image)`);
   return restaurants;
 }
 
@@ -315,7 +318,6 @@ async function fetchFromTenBis(
   cityName?: string,
 ): Promise<Restaurant[]> {
   const cityId = resolveTenBisCityId(cityName);
-  console.log('[10bis] cityName:', cityName, 'cityId:', cityId, 'lat:', lat, 'lon:', lon);
 
   const params = new URLSearchParams({
     addressId: '0',
@@ -327,7 +329,6 @@ async function fetchFromTenBis(
   });
 
   const url = `https://www.10bis.co.il/NextApi/SearchRestaurants?${params}`;
-  console.log('[10bis] Fetching:', url);
 
   const res = await fetchWithTimeout(url, {
     headers: {
@@ -335,11 +336,11 @@ async function fetchFromTenBis(
       'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',
     },
   });
-  console.log('[10bis] Status:', res.status);
+  if (__DEV__) console.log('[10bis] Status:', res.status);
   if (!res.ok) throw new Error(`10bis API ${res.status}`);
 
   const text = await res.text();
-  console.log('[10bis] Response size:', text.length, 'chars');
+  if (__DEV__) console.log('[10bis] Response size:', text.length, 'chars');
 
   const data = safeJsonParse(text, '10bis') as Record<string, unknown>;
   const dataField = data?.Data as Record<string, unknown> | undefined;
@@ -350,7 +351,7 @@ async function fetchFromTenBis(
     (dataField?.RestaurantsList as TenBisRestaurant[]) ||
     [];
 
-  console.log('[10bis] Success:', (data as Record<string, unknown>)?.Success, 'List count:', list.length);
+  if (__DEV__) console.log('[10bis] Success:', (data as Record<string, unknown>)?.Success, 'List count:', list.length);
 
   if (list.length === 0) {
     const keys = dataField ? Object.keys(dataField) : Object.keys(data);
@@ -381,6 +382,7 @@ async function fetchFromTenBis(
             : undefined,
         isOpen: r.isOpenNow ?? true,
         source: 'tenbis',
+        isKosher: r.isKosher === true,
         deliveryFee:
           r.deliveryFee != null && r.deliveryFee > 0
             ? `₪${r.deliveryFee}`
@@ -437,7 +439,7 @@ async function fetchFromGoogle(
   lon: number,
 ): Promise<Restaurant[]> {
   if (!GOOGLE_PLACES_API_KEY) {
-    console.log('[Google] No API key, skipping');
+    if (__DEV__) console.log('[Google] No API key, skipping');
     return [];
   }
 
@@ -450,7 +452,7 @@ async function fetchFromGoogle(
   const data = safeJsonParse(text, 'Google') as Record<string, unknown>;
 
   if (data.status !== 'OK') {
-    console.log('[Google] Status:', data.status);
+    if (__DEV__) console.log('[Google] Status:', data.status);
     return [];
   }
 
@@ -484,7 +486,7 @@ async function fetchFromGoogle(
 function normalizeForDedup(name: string): string {
   return name
     .toLowerCase()
-    .replace(/[^a-z0-9\u0590-\u05FF]/g, '')
+    .replace(/[^\p{L}\p{N}]/gu, '')
     .trim();
 }
 
@@ -503,7 +505,7 @@ function deduplicateRestaurants(all: Restaurant[]): Restaurant[] {
   );
 
   for (const r of sorted) {
-    const key = normalizeForDedup(r.name);
+    const key = normalizeForDedup(r.name) || r.id;
     if (!seen.has(key)) {
       seen.set(key, r);
     }
@@ -521,7 +523,6 @@ export async function fetchAllRestaurants(
   lon: number,
   cityName?: string,
 ): Promise<Restaurant[]> {
-  console.log(`[Restaurants] Fetching for lat=${lat}, lon=${lon}, city=${cityName}`);
 
   const results = await Promise.allSettled([
     withRetry(() => fetchFromWolt(lat, lon)),
@@ -538,23 +539,22 @@ export async function fetchAllRestaurants(
       allRestaurants.push(...result.value);
       sourceStatus[name] = `${result.value.length} results`;
     } else {
-      sourceStatus[name] = `failed: ${result.reason}`;
+      sourceStatus[name] = 'unavailable';
     }
   }
 
-  console.log('[Restaurants] Sources:', JSON.stringify(sourceStatus));
+  if (__DEV__) console.log('[Restaurants] Sources:', JSON.stringify(sourceStatus));
 
-  if (allRestaurants.length === 0) {
-    console.warn('[Restaurants] All sources returned 0 results — using mock data');
-    return [...MOCK_RESTAURANTS].sort(() => Math.random() - 0.5);
+  if (allRestaurants.length === 0 && results.some((result) => result.status === 'rejected')) {
+    throw new Error('Restaurant providers unavailable');
   }
-
-  const deduped = deduplicateRestaurants(allRestaurants);
-  console.log(`[Restaurants] Total: ${allRestaurants.length}, After dedup: ${deduped.length}`);
-
-  return deduped
-    .filter((r) => r.isOpen !== false)
-    .sort(() => Math.random() - 0.5);
+  // Remove closed venues first so they cannot hide open alternatives.
+  const deck = deduplicateRestaurants(allRestaurants.filter((r) => r.isOpen !== false));
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
 }
 
 export { fetchFromWolt, fetchFromTenBis, fetchFromGoogle };

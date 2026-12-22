@@ -1,12 +1,11 @@
 import {
   doc,
-  setDoc,
-  getDoc,
   updateDoc,
   onSnapshot,
   arrayUnion,
   arrayRemove,
   serverTimestamp,
+  FieldValue,
   Unsubscribe,
   deleteDoc,
   deleteField,
@@ -22,7 +21,7 @@ import {
   GameMode,
   RouletteSpinResult,
 } from '../types';
-import { resolveGameMode } from '../utils/constants';
+import { SESSION, resolveGameMode } from '../utils/constants';
 
 const SESSIONS = 'sessions';
 
@@ -63,6 +62,7 @@ interface SessionDoc {
 function stripUndefinedDeep(value: unknown): unknown {
   if (value === undefined) return undefined;
   if (value === null || typeof value !== 'object') return value;
+  if (value instanceof FieldValue || value instanceof Timestamp) return value;
   if (Array.isArray(value)) {
     return value.map((item) => stripUndefinedDeep(item));
   }
@@ -92,6 +92,7 @@ export function sanitizeRestaurantForFirestore(r: Restaurant): Restaurant {
     distance: r.distance,
     address: r.address,
     isOpen: r.isOpen,
+    isKosher: r.isKosher,
     source: r.source,
     deliveryFee: r.deliveryFee,
     minimumOrder: r.minimumOrder,
@@ -180,12 +181,11 @@ export async function createFirebaseSession(
   uid: string,
 ): Promise<void> {
   if (!isFirebaseConfigured()) return;
-  try {
-    const ref = getRef(session.code);
-    await setDoc(ref, sessionToDoc(session, uid));
-  } catch (err) {
-    console.warn('[Firebase] createSession failed (offline mode):', String(err));
-  }
+  const ref = getRef(session.code);
+  await runTransaction(db!, async (tx) => {
+    if ((await tx.get(ref)).exists()) throw new Error('Session code in use');
+    tx.set(ref, sessionToDoc(session, uid));
+  });
 }
 
 export async function joinFirebaseSession(
@@ -193,25 +193,21 @@ export async function joinFirebaseSession(
   user: SessionUser,
 ): Promise<Session | null> {
   if (!isFirebaseConfigured()) return null;
-
-  try {
-    const ref = getRef(code);
-    const snap = await getDoc(ref);
+  const ref = getRef(code);
+  return runTransaction(db!, async (tx) => {
+    const snap = await tx.get(ref);
     if (!snap.exists()) return null;
-
     const data = snap.data() as SessionDoc;
-    if (data.users.find((u) => u.id === user.id)) return docToSession(data);
-
-    await updateDoc(ref, {
-      users: [...data.users, user],
-      userIds: arrayUnion(user.id),
-    });
-
-    return docToSession({ ...data, users: [...data.users, user] });
-  } catch (err) {
-    console.warn('[Firebase] joinSession failed (offline mode):', String(err));
-    return null;
-  }
+    if (data.users.some((u) => u.id === user.id)) return docToSession(data);
+    if (
+      data.status !== 'waiting' ||
+      !data.users.some((u) => u.id === data.hostId) ||
+      data.users.length >= SESSION.MAX_USERS
+    ) return null;
+    const users = [...data.users, user];
+    tx.update(ref, { users, userIds: arrayUnion(user.id) });
+    return docToSession({ ...data, users });
+  });
 }
 
 export async function submitVote(
@@ -221,20 +217,16 @@ export async function submitVote(
 ): Promise<void> {
   if (!isFirebaseConfigured()) return;
 
-  try {
-    const ref = getRef(code);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) return;
+  await updateDoc(getRef(code), {
+    ['votes.' + userId]: arrayUnion(vote),
+  });
+}
 
-    const data = snap.data() as SessionDoc;
-    const userVotes = [...(data.votes[userId] || []), vote];
-
-    await updateDoc(ref, {
-      [`votes.${userId}`]: userVotes,
-    });
-  } catch (err) {
-    console.warn('[Firebase] submitVote failed (offline mode):', String(err));
-  }
+export async function setLobbyReady(code: string, userId: string, ready: boolean): Promise<void> {
+  if (!isFirebaseConfigured()) return;
+  await updateDoc(getRef(code), {
+    lobbyReadyIds: ready ? arrayUnion(userId) : arrayRemove(userId),
+  });
 }
 
 export async function updateSessionField(
@@ -367,22 +359,23 @@ export async function removeUserFromSessionDoc(
   if (!isFirebaseConfigured()) return;
   try {
     const ref = getRef(code);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) return;
-    const data = snap.data() as SessionDoc;
-    const users = data.users.filter((u) => u.id !== userId);
-    const lobbyReadyIds = (data.lobbyReadyIds ?? []).filter(
-      (id) => id !== userId,
-    );
-    const keepBrowsingApprovedBy = (data.keepBrowsingApprovedBy ?? []).filter(
-      (id) => id !== userId,
-    );
-    await updateDoc(ref, {
-      users,
-      userIds: arrayRemove(userId),
-      [`votes.${userId}`]: deleteField(),
-      lobbyReadyIds,
-      keepBrowsingApprovedBy,
+    await runTransaction(db!, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) return;
+      const data = snap.data() as SessionDoc;
+      const users = data.users.filter((u) => u.id !== userId);
+      if (!users.length) {
+        tx.delete(ref);
+        return;
+      }
+      tx.update(ref, {
+        users,
+        userIds: arrayRemove(userId),
+        ['votes.' + userId]: deleteField(),
+        ['fingerPicks.' + userId]: deleteField(),
+        lobbyReadyIds: arrayRemove(userId),
+        keepBrowsingApprovedBy: arrayRemove(userId),
+      });
     });
   } catch (err) {
     console.warn('[Firebase] removeUserFromSessionDoc failed:', String(err));

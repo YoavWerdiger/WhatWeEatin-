@@ -25,15 +25,15 @@ import { Glass } from './ui/Glass';
 import { GlassButton } from './native/GlassButton';
 import { useTranslation } from '../i18n/t';
 import { PRICE_LABELS } from '../utils/constants';
+import { restaurantUrl } from '../utils/restaurantUrl';
 import { openRestaurantLink } from '../utils/openRestaurantLink';
 import { useHistoryStore } from '../store/historyStore';
 
 interface MatchAnimationProps {
   result: MatchResult;
   onContinue: () => void;
-  onOrderNow: () => void;
-  /** After the order link opened: the game is over for this player */
-  onOrdered?: () => void;
+  /** The OS accepted the handoff. No purchase confirmation is implied. */
+  onLinkOpened?: () => void;
   /** Leave the session from the result screen (the overlay hides the screen's own header). */
   onLeave?: () => void;
   /** When true, show who still needs to confirm "keep browsing". */
@@ -59,8 +59,7 @@ const rise = (i: number) => FadeInDown.duration(320).delay(120 + i * 70);
 export function MatchAnimation({
   result,
   onContinue,
-  onOrderNow,
-  onOrdered,
+  onLinkOpened,
   onLeave,
   requireUnanimousKeepBrowsing = false,
   sessionUsers = [],
@@ -74,6 +73,28 @@ export function MatchAnimation({
   const reduceMotion = useReducedMotion();
   const opacity = useSharedValue(0);
   const r = result.restaurant;
+  const link = restaurantUrl(r.externalUrl, r.source);
+  const [opening, setOpening] = useState(false);
+  const pending = React.useRef(false);
+  const active = React.useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  const open = async () => {
+    if (!link || pending.current) return;
+    pending.current = true;
+    setOpening(true);
+    try {
+      if (await openRestaurantLink(link, r.source) && active.current) {
+        useHistoryStore.getState().markLinkOpened(r.id);
+        onLinkOpened?.();
+      }
+    } finally {
+      pending.current = false;
+      setOpening(false);
+    }
+  };
 
   const sourceLabels: Record<RestaurantSource, string> = {
     wolt: t('match.sourceWolt'),
@@ -85,6 +106,7 @@ export function MatchAnimation({
   // Keep the match for the profile page (on the device)
   const addMatch = useHistoryStore((st) => st.addMatch);
   useEffect(() => {
+    if (result.restaurant.source === 'mock') return;
     addMatch(result.restaurant, sessionUsers.length ? sessionUsers : result.agreedUsers);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result.restaurant.id]);
@@ -218,19 +240,11 @@ export function MatchAnimation({
 
         {/* Buttons stay put at the bottom */}
           <Animated.View entering={rise(5)} style={styles.actions}>
-            <GlassButton
-              title={r.externalUrl ? sourceLabels[r.source] : t('match.orderNow')}
-              onPress={
-                r.externalUrl
-                  ? () => {
-                      // Ordering ends the game: open the app, then move on to the "enjoy" screen
-                      void openRestaurantLink(r.externalUrl, r.source);
-                      useHistoryStore.getState().markOrdered(r.id);
-                      onOrdered?.();
-                    }
-                  : onOrderNow
-              }
-            />
+            {link ? (
+              <GlassButton title={sourceLabels[r.source]} onPress={open} loading={opening} />
+            ) : (
+              <Text style={styles.unavailable}>{t('match.noMenu')}</Text>
+            )}
             {/* Secondary choices share one row, split evenly */}
             <View style={styles.actionRow}>
               <View style={styles.actionCell}>
@@ -242,14 +256,15 @@ export function MatchAnimation({
               prominent={false}
               scheme="dark"
               color="#FFFFFF"
-              disabled={alreadyApproved}
+              disabled={alreadyApproved || opening}
             />
               </View>
               {onLeave && (
                 <View style={styles.actionCell}>
                   <GlassButton
                     title={t('common.leave')}
-                    onPress={onLeave}
+                    disabled={opening}
+                  onPress={onLeave}
                     prominent={false}
                     scheme="dark"
                     color={LIGHT_RED}
@@ -271,6 +286,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     gap: spacing.lg,
   },
+  unavailable: { ...typography.body, textAlign: 'center', color: '#FFFFFF' },
   head: { alignItems: 'center', gap: spacing.md },
   stage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   voteWrap: { alignSelf: 'stretch' },

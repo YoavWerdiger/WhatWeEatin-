@@ -28,7 +28,7 @@ export function GlassButton({
   title,
   onPress,
   prominent = true,
-  color = colors.primary,
+  color = colors.primaryDark,
   disabled = false,
   loading = false,
   fullWidth = true,
@@ -40,11 +40,11 @@ export function GlassButton({
     <Host
       matchContents={{ vertical: true, horizontal: !fullWidth }}
       colorScheme={scheme}
-      // Brand orange, matching the rest of the app (white label on it is ~2.8:1).
+      // Use the darker orange behind white SwiftUI labels.
       seedColor={
         prominent
           ? color
-          : color === colors.primary ? colors.text : color
+          : color === colors.primaryDark ? colors.text : color
       }
       layoutDirection={I18nManager.isRTL ? 'rightToLeft' : 'leftToRight'}
       style={[fullWidth && { width: '100%' }, disabled && !loading && { opacity: 0.45 }, style] as StyleProp<ViewStyle>}
@@ -114,7 +114,7 @@ export function GlassCircleButton({
   accessibilityLabel,
   size = 72,
   prominent = false,
-  color = colors.primary,
+  color = colors.primaryDark,
   iconColor = colors.text,
   style,
 }: GlassCircleButtonProps) {

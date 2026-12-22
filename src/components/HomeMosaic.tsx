@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo } from 'react';
-import { Dimensions, StyleSheet, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
+import { AppState, Dimensions, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
@@ -29,7 +30,7 @@ const LOOP_S = [46, 38, 52, 42, 49];
 // Small thumbnails: the grid is a backdrop, not a gallery
 const PHOTOS = MOCK_RESTAURANTS.map((r) => r.image.replace(/w=\d+/, 'w=400'));
 
-function Column({ index, photos }: { index: number; photos: string[] }) {
+function Column({ index, photos, active }: { index: number; photos: string[]; active: boolean }) {
   const reduceMotion = useReducedMotion();
   const tiles = useMemo(() => {
     const out: { uri: string; h: number }[] = [];
@@ -47,14 +48,15 @@ function Column({ index, photos }: { index: number; photos: string[] }) {
 
   const y = useSharedValue(goesUp ? 0 : -loopH);
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion || !active) return;
+    y.value = goesUp ? 0 : -loopH;
     y.value = withRepeat(
       withTiming(goesUp ? -loopH : 0, { duration: LOOP_S[index] * 1000, easing: Easing.linear }),
       -1,
       false,
     );
     return () => cancelAnimation(y);
-  }, [reduceMotion, goesUp, loopH, index, y]);
+  }, [active, reduceMotion, goesUp, loopH, index, y]);
 
   const style = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
 
@@ -85,17 +87,23 @@ export function HomeMosaic({
   /** 'light': a strong pale veil over the whole mosaic — texture behind glass, dark text stays readable */
   tone?: 'orange' | 'light';
 } = {}) {
+  const focused = useIsFocused();
+  const [foreground, setForeground] = React.useState(AppState.currentState === 'active');
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', state => setForeground(state === 'active'));
+    return () => listener.remove();
+  }, []);
   const pics = useMemo(() => {
     const own = (photos ?? []).filter(Boolean);
     // A few real photos are padded with the samples so the columns never look sparse
     return own.length >= 8 ? own : [...own, ...PHOTOS];
   }, [photos]);
   return (
-    <View style={[StyleSheet.absoluteFill, styles.root]} pointerEvents="none">
+    <View style={[StyleSheet.absoluteFill, styles.root]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <View style={[styles.mosaicArea, { height: H * heightRatio }]}>
         <View style={styles.grid}>
           {Array.from({ length: COLS }, (_, i) => (
-            <Column key={i} index={i} photos={pics} />
+            <Column key={i} index={i} photos={pics} active={focused && foreground} />
           ))}
         </View>
         {/* Orange wash over the photos, then a fade into the page background (the text sits there) */}

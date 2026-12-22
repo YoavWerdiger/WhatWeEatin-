@@ -14,7 +14,7 @@ Scan the QR code with Expo Go, or press `i` for iOS simulator / `a` for Android 
 ## Features
 
 - **Swipe Cards** — Tinder-style swiping for restaurants (like, dislike, super-like)
-- **Real-Time Sessions** — Create or join a session with friends via a 6-digit code
+- **Real-Time Sessions** — Create or join a session with friends via a 6-character code
 - **Smart Matching** — Consensus, majority, or weighted voting strategies
 - **AI Decision** — "We don't care anymore" button picks the best match
 - **Timer** — 2-minute countdown that auto-picks if time runs out
@@ -22,7 +22,7 @@ Scan the QR code with Expo Go, or press `i` for iOS simulator / `a` for Android 
 
 ## Tech Stack
 
-- **React Native** (Expo SDK 55)
+- **React Native** (Expo SDK 58)
 - **TypeScript**
 - **Zustand** (state management)
 - **React Query** (data fetching)
@@ -62,7 +62,7 @@ Ad UI: `src/components/ads/AdBanner.tsx` · config: `src/services/ads.ts`
 
 ## Ads (AdMob)
 
-Monetization uses **Google AdMob** via [`react-native-google-mobile-ads`](https://docs.page/invertase/react-native-google-mobile-ads) (native module). **`expo-ads-admob` is deprecated** — do not use it.
+The planned banner integration uses **Google AdMob** via [`react-native-google-mobile-ads`](https://docs.page/invertase/react-native-google-mobile-ads) (native module). **`expo-ads-admob` is deprecated** — do not use it.
 
 ### Expo Go caveat
 
@@ -126,7 +126,9 @@ Copy `.env.example` to `.env` and fill in your API keys:
 cp .env.example .env
 ```
 
-The app works with mock data out of the box — no API keys required for development.
+With no Firebase configuration the app offers a solo swipe demo with sample restaurants. A configured app keeps provider failures and empty filter results visible. It never substitutes demo restaurants in a shared room.
+
+Run `npm run typecheck` and `npm test` with Node 22.13+ after installing dependencies. The tests use simulated provider responses and Firestore operations. See [mobile QA and referral audit](MOBILE_QA.md) for remaining device checks.
 
 ### EAS / TestFlight environment variables
 

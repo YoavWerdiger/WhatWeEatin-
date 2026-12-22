@@ -33,7 +33,8 @@ function calculateScores(
     });
   }
 
-  for (const [userId, votes] of Object.entries(allVotes)) {
+  for (const { id: userId } of users) {
+    const votes = allVotes[userId] ?? [];
     for (const vote of votes) {
       const entry = scores.get(vote.restaurantId);
       if (!entry) continue;
@@ -51,9 +52,6 @@ function calculateScores(
 }
 
 /**
- * Restaurants every online player liked (or superliked) — group shortlist after round 1.
- */
-/**
  * Uses everyone in `session.users`, not `isOnline` — presence is flaky in Firestore
  * and must not shrink the group for matching (that caused false consensus).
  */
@@ -64,13 +62,11 @@ export function getMutualPositiveRestaurants(
 ): Restaurant[] {
   if (users.length === 0) return [];
 
-  return restaurants.filter((r) =>
-    users.every((user) => {
-      const userVotes = allVotes[user.id] || [];
-      const vote = userVotes.find((v) => v.restaurantId === r.id);
-      return vote && (vote.vote === 'like' || vote.vote === 'superlike');
-    }),
-  );
+  const liked = users.map(({ id }) => new Set(
+    (allVotes[id] ?? []).filter((v) => v.vote === 'like' || v.vote === 'superlike')
+      .map((v) => v.restaurantId),
+  ));
+  return restaurants.filter((r) => liked.every((ids) => ids.has(r.id)));
 }
 
 /**
@@ -94,15 +90,9 @@ export function findConsensusMatch(
   const scores = calculateScores(restaurants, allVotes, users);
   const entry = scores.find((s) => s.restaurant.id === restaurant.id);
 
-  const agreedUsers = users.filter((u) => {
-    const userVotes = allVotes[u.id] || [];
-    const vote = userVotes.find((v) => v.restaurantId === restaurant.id);
-    return vote && (vote.vote === 'like' || vote.vote === 'superlike');
-  });
-
   return {
     restaurant,
-    agreedUsers,
+    agreedUsers: users,
     score: entry?.score ?? 0,
     strategy: 'consensus',
   };

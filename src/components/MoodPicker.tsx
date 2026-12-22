@@ -31,12 +31,14 @@ const RESTING_TINT = 'rgba(255, 255, 255, 0.6)';
 const GLIDE = { duration: 200, easing: Easing.out(Easing.cubic) };
 
 interface Props {
+  demo?: boolean;
   filters: SessionFilters;
   onChange: (f: SessionFilters) => void;
 }
 
 /** Budget as a glass slider: drag (or tap) — it snaps to ₪ … ₪₪₪₪ with a tick on each step. */
 function BudgetSlider({ level, onLevel }: { level: number; onLevel: (l: 1 | 2 | 3 | 4) => void }) {
+  const { t } = useTranslation();
   const [w, setW] = useState(0);
   const span = Math.max(1, w - THUMB - 12); // inner track, padded 6 each side
   const step = span / (LEVELS - 1);
@@ -91,7 +93,15 @@ function BudgetSlider({ level, onLevel }: { level: number; onLevel: (l: 1 | 2 | 
   return (
     <GestureDetector gesture={Gesture.Exclusive(pan, tap)}>
       {/* Physical left→right in every language, so the thumb follows the finger under RTL too */}
-      <View style={styles.ltr} onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)}>
+      <View style={styles.ltr}
+        accessible accessibilityRole="adjustable"
+        accessibilityLabel={t('create.moodBudget')}
+        accessibilityValue={{ min: 1, max: LEVELS, now: level }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          commit(Math.min(LEVELS - 1, Math.max(0, level - 1 + (nativeEvent.actionName === 'increment' ? 1 : -1))));
+        }}
+        onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)}>
         <Glass radius={borderRadius.full} interactive tint={RESTING_TINT} style={styles.track}>
           {/* The stops, under everything */}
           <View style={styles.stops} pointerEvents="none">
@@ -114,7 +124,7 @@ function BudgetSlider({ level, onLevel }: { level: number; onLevel: (l: 1 | 2 | 
 }
 
 /** Tonight's mood as two plain questions: what kind of meal, and up to what budget. */
-export function MoodPicker({ filters, onChange }: Props) {
+export function MoodPicker({ filters, onChange, demo }: Props) {
   const { t } = useTranslation();
   const style = (filters.styles.length === 1 ? filters.styles[0] : null) as Style | null;
 
@@ -130,11 +140,11 @@ export function MoodPicker({ filters, onChange }: Props) {
         {KINDS.map((k) => {
           const on = style === k.style;
           return (
-            <Pressable key={k.label} onPress={() => setStyle(k.style)} style={styles.kindCell}>
+            <Pressable key={k.label} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => setStyle(k.style)} style={styles.kindCell}>
               <Glass
                 radius={borderRadius.lg}
                 interactive
-                tint={on ? 'rgba(255, 107, 53, 0.9)' : RESTING_TINT}
+                tint={on ? colors.primaryDark : RESTING_TINT}
                 style={styles.kind}
               >
                 <Ionicons name={k.icon} size={24} color={on ? '#FFFFFF' : colors.primary} />
@@ -157,6 +167,7 @@ export function MoodPicker({ filters, onChange }: Props) {
       </Text>
 
       {/* Kashrut: the same two-card choice as the meal kind, not a settings switch */}
+      {!demo && <>
       <Text style={styles.label}>{t('create.moodKosher')}</Text>
       <View style={styles.kinds}>
         {[
@@ -166,16 +177,14 @@ export function MoodPicker({ filters, onChange }: Props) {
           const on = filters.kosherOnly === k.kosher;
           return (
             <Pressable
-              key={String(k.kosher)}
+              key={String(k.kosher)} accessibilityRole="radio" accessibilityState={{ checked: on }}
               onPress={() => {
                 void Haptics.selectionAsync();
                 onChange({ ...filters, kosherOnly: k.kosher });
               }}
               style={styles.kindCell}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
             >
-              <Glass radius={borderRadius.lg} interactive tint={on ? 'rgba(255, 107, 53, 0.9)' : RESTING_TINT} style={styles.kind}>
+              <Glass radius={borderRadius.lg} interactive tint={on ? colors.primaryDark : RESTING_TINT} style={styles.kind}>
                 <Ionicons name={k.icon} size={24} color={on ? '#FFFFFF' : colors.primary} />
                 <Text style={[styles.kindText, on && styles.kindTextOn]} numberOfLines={1}>
                   {k.label}
@@ -185,6 +194,8 @@ export function MoodPicker({ filters, onChange }: Props) {
           );
         })}
       </View>
+      {filters.kosherOnly && <Text style={styles.hint}>{t('filters.kosherSub')}</Text>}
+      </>}
     </View>
   );
 }

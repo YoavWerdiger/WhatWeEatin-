@@ -12,6 +12,7 @@ export interface Restaurant {
   distance?: string;
   address?: string;
   isOpen?: boolean;
+  isKosher?: boolean;
   source: RestaurantSource;
   deliveryFee?: string;
   minimumOrder?: string;

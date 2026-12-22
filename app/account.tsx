@@ -59,7 +59,7 @@ export default function AccountScreen() {
       .slice(0, 3)
       .map(([name, n]) => ({ name, count: n }));
   }, [matches]);
-  const orderedCount = matches.filter((m) => m.ordered).length;
+  const openedCount = matches.filter((m) => m.linkOpenedAt).length;
   const lovedCount = matches.filter((m) => m.rating === 1).length;
 
   const formatDate = (at: number) =>
@@ -113,10 +113,10 @@ export default function AccountScreen() {
               >
                 <Text style={styles.heroNumber}>{matches.length}</Text>
                 <Text style={styles.heroLabel}>{t('profile.tileMatches')}</Text>
-                {orderedCount > 0 || lovedCount > 0 ? (
+                {openedCount > 0 || lovedCount > 0 ? (
                   <Text style={styles.heroSub}>
                     {[
-                      orderedCount > 0 ? t('profile.tileOrdered', { count: orderedCount }) : null,
+                      openedCount > 0 ? t('profile.tileOrdered', { count: openedCount }) : null,
                       lovedCount > 0 ? t('profile.tileLoved', { count: lovedCount }) : null,
                     ]
                       .filter(Boolean)
@@ -166,6 +166,8 @@ export default function AccountScreen() {
               {matches.map((m) => (
                 <Pressable
                   key={m.key}
+                  disabled={!m.restaurant.externalUrl}
+                  accessibilityRole={m.restaurant.externalUrl ? "link" : "text"}
                   onPress={() => m.restaurant.externalUrl && openRestaurantLink(m.restaurant.externalUrl, m.restaurant.source)}
                   style={styles.matchCard}
                 >

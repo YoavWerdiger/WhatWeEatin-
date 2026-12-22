@@ -40,6 +40,7 @@ import {
   FingerPreview,
   SwipePreview,
 } from '../../src/components/ModePreview';
+import { isFirebaseConfigured } from '../../src/services/firebase';
 import { useSessionStore } from '../../src/store/sessionStore';
 import { useUserStore } from '../../src/store/userStore';
 import { useAuthStore } from '../../src/store/authStore';
@@ -94,9 +95,6 @@ export default function CreateSessionScreen() {
     createSession,
     loadRestaurants,
     session,
-    isLoadingRestaurants,
-    userLocation,
-    loadError,
     firebaseUid,
     initAuth,
     leaveSession,
@@ -131,7 +129,14 @@ export default function CreateSessionScreen() {
   const [timerDuration, setTimerDuration] = useState(120);
   const [requireUnanimousKeepBrowsing, setRequireUnanimousKeepBrowsing] = useState(true);
   // Always show who's ready in the lobby; the host can still start early (with a confirm)
-  const requireLobbyReady = true;
+  const demo = !isFirebaseConfigured();
+  const requireLobbyReady = !demo;
+  const inFlight = React.useRef(false);
+  const advance = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => {
+    clearTimeout(advance.current);
+    if (inFlight.current) useSessionStore.getState().leaveSession();
+  }, []);
   const [stepIndex, setStepIndex] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
 
@@ -139,17 +144,18 @@ export default function CreateSessionScreen() {
   const steps = useMemo<Step[]>(
     () =>
       [
-        ...(signedInName ? [] : (['name'] as const)),
-        'mode',
+        ...(signedInName || demo ? [] : (['name'] as const)),
+        ...(demo ? [] : (['mode'] as const)),
         ...(gameMode === 'swipe' ? (['timer'] as const) : []),
         'mood',
       ],
-    [gameMode, signedInName],
+    [demo, gameMode, signedInName],
   );
   const step = steps[Math.min(stepIndex, steps.length - 1)];
   const isLastQuestion = stepIndex === steps.length - 1;
 
   const goTo = (index: number) => {
+    clearTimeout(advance.current);
     setDirection(index > stepIndex ? 1 : -1);
     setStepIndex(index);
   };
@@ -158,24 +164,29 @@ export default function CreateSessionScreen() {
     goTo(stepIndex + 1);
   };
 
-  const handleCreate = async () => {
-    const name = signedInName || displayName;
+  const handleCreate = async (skip = false) => {
+    const name = (signedInName || displayName).trim();
+    if (!name || inFlight.current) return;
+    inFlight.current = true;
+    setCreating(true);
     setName(name);
-    const hostId = firebaseUid || authUser?.uid || user.id;
-    createSession(hostId, name, {
+    const hostId = demo ? user.id : firebaseUid || authUser?.uid || user.id;
+    const code = createSession(hostId, name, {
       timerDuration: gameMode === 'swipe' ? timerDuration : 0,
       requireUnanimousKeepBrowsing,
       requireLobbyReady,
       gameMode,
     });
     // No separate "table is ready" screen: load the places, then straight into the lobby (it shows the code)
-    setCreating(true);
-    await loadRestaurants(filters);
+    await loadRestaurants(skip ? undefined : filters);
+    inFlight.current = false;
     setCreating(false);
     const st = useSessionStore.getState();
-    if (st.session?.restaurants.length) {
+    if (st.session?.code !== code) return;
+    if (st.session.restaurants.length) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      router.replace('/session/lobby');
+      if (demo) st.startSwiping(true);
+      router.replace(demo ? '/session/swipe' : '/session/lobby');
       return;
     }
     // Nothing found — drop the empty table and stay on the question so they can retry
@@ -190,6 +201,7 @@ export default function CreateSessionScreen() {
   };
 
   const handleBack = () => {
+    if (creating) { leave(); return; }
     if (stepIndex > 0) goTo(stepIndex - 1);
     else leave();
   };
@@ -198,10 +210,10 @@ export default function CreateSessionScreen() {
   const choose = (apply: () => void) => {
     void Haptics.selectionAsync();
     apply();
-    setTimeout(() => goTo(stepIndex + 1), AUTO_ADVANCE_MS);
+    clearTimeout(advance.current);
+    advance.current = setTimeout(() => goTo(stepIndex + 1), AUTO_ADVANCE_MS);
   };
 
-  const restaurantCount = session?.restaurants.length || 0;
   const questionCount = steps.length;
 
   const modeTitle = (mode: GameMode) =>
@@ -244,6 +256,8 @@ export default function CreateSessionScreen() {
                 <NameGreeting name={displayName} greet={(n) => t('create.greet', { name: n })} />
                 <TextInput
                   style={styles.bigInput}
+                  maxLength={30}
+                  accessibilityLabel={t('create.namePlaceholder')}
                   value={displayName}
                   onChangeText={setDisplayName}
                   placeholder={t('create.namePlaceholder')}
@@ -290,7 +304,7 @@ export default function CreateSessionScreen() {
 
             {step === 'mood' && (
               <Question title={t('create.qMood')} sub={t('create.qMoodSub')}>
-                <MoodPicker filters={filters} onChange={setFilters} />
+                <MoodPicker demo={demo} filters={filters} onChange={setFilters} />
               </Question>
             )}
           </Animated.View>
@@ -300,19 +314,20 @@ export default function CreateSessionScreen() {
         {/* Sits right on the keyboard when it's up; above the home indicator otherwise */}
         <View style={[styles.bottomBar, { paddingBottom: keyboardUp ? spacing.sm : Math.max(insets.bottom, spacing.md) }]}>
           <View style={styles.actionsRow}>
-            {optional && (
+            {optional && !creating && (
               <View style={styles.flex}>
                 <GlassButton
                   title={t('create.skip')}
                   prominent={false}
-                  onPress={isLastQuestion ? handleCreate : next}
+                  disabled={creating}
+                  onPress={() => void handleCreate(true)}
                 />
               </View>
             )}
-            <View style={optional ? styles.flexWide : styles.flex}>
+            <View style={optional && !creating ? styles.flexWide : styles.flex}>
               <GlassButton
-                title={isLastQuestion ? t('create.createBtn') : t('create.continue')}
-                onPress={isLastQuestion ? handleCreate : next}
+                title={creating ? t('create.loading') : isLastQuestion ? t(demo ? 'demo.title' : 'create.createBtn') : t('create.continue')}
+                onPress={isLastQuestion ? () => void handleCreate() : next}
                 loading={isLastQuestion && creating}
                 disabled={(step === 'name' && !displayName.trim()) || creating}
               />

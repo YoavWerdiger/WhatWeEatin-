@@ -110,7 +110,11 @@ export default function AuthScreen() {
 
   const finishGoogleSignIn = useCallback(
     async (idToken: string | undefined) => {
-      if (!idToken || finishingGoogleRef.current) return;
+      if (finishingGoogleRef.current) return;
+      if (!idToken) {
+        setGooglePolicyHint(t('auth.errorGoogleFailed'));
+        return;
+      }
       finishingGoogleRef.current = true;
       try {
         await loginWithGoogle(idToken);
@@ -122,7 +126,7 @@ export default function AuthScreen() {
         finishingGoogleRef.current = false;
       }
     },
-    [loginWithGoogle, router],
+    [loginWithGoogle, router, t],
   );
 
   useEffect(() => {
@@ -153,18 +157,12 @@ export default function AuthScreen() {
 
   useEffect(() => {
     if (googleResponse?.type === 'error') {
-      if (__DEV__) {
-        console.warn('[Google OAuth] error response:', googleResponse);
-      }
-      const expoProxy = projectFullName
-        ? `https://auth.expo.io/${projectFullName}`
-        : 'https://auth.expo.io/@YOUR_OWNER/YOUR_SLUG';
-      setGooglePolicyHint(t('auth.googlePolicyHint', { expoProxy }));
+      setGooglePolicyHint(t('auth.errorGoogleFailed'));
     }
     if (googleResponse?.type === 'success') {
       setGooglePolicyHint(null);
     }
-  }, [googleResponse, t, projectFullName]);
+  }, [googleResponse, t]);
 
   useEffect(() => {
     Animated.timing(fadeAnim, {
@@ -205,9 +203,7 @@ export default function AuthScreen() {
         }
         const parsed = googleRequest.parseReturnUrl(result.url);
         if (parsed.type !== 'success') {
-          if (__DEV__) console.warn('[Google OAuth] parse error:', parsed);
-          const expoProxy = `https://auth.expo.io/${projectFullName}`;
-          setGooglePolicyHint(t('auth.googlePolicyHint', { expoProxy }));
+          setGooglePolicyHint(t('auth.errorGoogleFailed'));
           return;
         }
 
@@ -239,8 +235,9 @@ export default function AuthScreen() {
   };
 
   const handleSkip = async () => {
+    if (isLoading || googleBusy) return;
     await loginAnonymously();
-    router.replace('/');
+    if (useAuthStore.getState().user) router.replace('/');
   };
 
   const toggleMode = () => {
@@ -248,6 +245,8 @@ export default function AuthScreen() {
     setMode((m) => (m === 'login' ? 'register' : 'login'));
   };
 
+  const googleAvailable = Boolean(GOOGLE_WEB_CLIENT_ID && (isExpoGo ||
+    (Platform.OS === 'ios' ? GOOGLE_IOS_CLIENT_ID : Platform.OS === 'android' ? GOOGLE_ANDROID_CLIENT_ID : true)));
   const isFormValid =
     mode === 'register'
       ? email.trim() && password.length >= 6 && name.trim()
@@ -280,15 +279,14 @@ export default function AuthScreen() {
             {!emailOpen ? (
               <>
                 {/* Step 1: just the ways in — no form until you pick email */}
-                <GlassButton
+                {googleAvailable && <GlassButton
                   title={t('auth.continueGoogle')}
                   loading={googleBusy}
                   disabled={isLoading || !GOOGLE_WEB_CLIENT_ID || !googleRequest}
                   onPress={() => {
-                    void handleGooglePress();
+                    void handleGooglePress().catch(() => setGooglePolicyHint(t('auth.errorGoogleFailed')));
                   }}
-                />
-                {!GOOGLE_WEB_CLIENT_ID ? <Text style={styles.configHint}>{t('auth.configHint')}</Text> : null}
+                />}
                 {googlePolicyHint ? (
                   <View style={styles.policyHintBox}>
                     <Text style={styles.policyHintText}>{googlePolicyHint}</Text>
@@ -296,13 +294,14 @@ export default function AuthScreen() {
                 ) : null}
                 <GlassButton
                   title={t('auth.continueEmail')}
-                  prominent={false}
+                  prominent={!googleAvailable}
+                  disabled={isLoading || googleBusy}
                   onPress={() => {
                     clearError();
                     setEmailOpen(true);
                   }}
                 />
-                {error ? <Text style={styles.errorText}>{error}</Text> : null}
+                {error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.errorText}>{error}</Text> : null}
               </>
             ) : (
               <>
@@ -368,7 +367,7 @@ export default function AuthScreen() {
                   </View>
                 </Glass>
 
-                {error ? <Text style={styles.errorText}>{error}</Text> : null}
+                {error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.errorText}>{error}</Text> : null}
 
                 <GlassButton
                   title={mode === 'login' ? t('auth.signIn') : t('auth.createAccount')}
@@ -392,7 +391,7 @@ export default function AuthScreen() {
             )}
 
             {/* Guests can always just start */}
-            <Pressable onPress={handleSkip} hitSlop={8} style={styles.skipWrap} accessibilityRole="button">
+            <Pressable disabled={isLoading || googleBusy} onPress={handleSkip} hitSlop={8} style={styles.skipWrap} accessibilityRole="button">
               <Glass radius={borderRadius.full} interactive tint="rgba(255, 255, 255, 0.6)" style={styles.skipPill}>
                 <Text style={styles.skipText}>{t('auth.skipGuest')}</Text>
                 <Ionicons name="arrow-forward" size={14} color={colors.textSecondary} />
@@ -439,7 +438,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   subtitle: { ...typography.body, color: colors.textSecondary, textAlign: 'center' },
-  configHint: { ...typography.footnote, color: colors.warning, textAlign: 'center' },
   policyHintBox: {
     backgroundColor: colors.surface,
     borderRadius: borderRadius.md,
